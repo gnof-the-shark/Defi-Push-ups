@@ -25,7 +25,7 @@ module.exports = async function handler(request, response) {
       return;
     }
     if (request.method === 'GET') {
-      sendJson(response, 200, await store.getEntries(challengeId));
+      sendJson(response, 200, await store.getPeople(challengeId));
       return;
     }
 
@@ -70,8 +70,22 @@ module.exports = async function handler(request, response) {
       return;
     }
 
-    await store.addEntry(challengeId, { name, count, createdAt: new Date().toISOString() });
-    sendJson(response, 201, { name, count });
+    const people = await store.getPeople(challengeId);
+    const person = store.resolvePersonName(name, people);
+    if (person.choices) {
+      sendJson(response, 409, {
+        error: 'Plusieurs personnes portent ce prénom. Choisissez la bonne personne.',
+        choices: person.choices
+      });
+      return;
+    }
+
+    await store.addEntry(challengeId, {
+      name: person.name,
+      count,
+      createdAt: new Date().toISOString()
+    });
+    sendJson(response, 201, { name: person.name, count });
   } catch (error) {
     sendJson(response, error.status || 500, {
       error: error.status ? error.message : 'Impossible de traiter les inscriptions.'

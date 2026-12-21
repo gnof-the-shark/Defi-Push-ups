@@ -436,6 +436,10 @@
           </label>
           <button type="submit">Enregistrer</button>
         </form>
+        <fieldset id="person-choices" hidden>
+          <legend>Plusieurs personnes correspondent. Pour qui veux-tu ajouter ces push-ups ?</legend>
+          <div id="person-choice-list"></div>
+        </fieldset>
         <p id="message" role="status" aria-live="polite"></p>
       </section>
 
@@ -516,6 +520,8 @@
       const sections = views.map(view => document.getElementById(view));
       const links = [...document.querySelectorAll('nav a')];
       const form = document.getElementById('submission');
+      const personChoices = document.getElementById('person-choices');
+      const personChoiceList = document.getElementById('person-choice-list');
       const message = document.getElementById('message');
       const adminLogin = document.getElementById('admin-login');
       const adminMessage = document.getElementById('admin-message');
@@ -1308,11 +1314,10 @@
         if (current === 'admin') showAdmin();
       }
 
-      form.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (!selectedChallenge || !form.reportValidity()) return;
-        const submit = form.querySelector('button');
+      async function submitEntry(name, submit) {
         submit.disabled = true;
+        personChoices.hidden = true;
+        personChoiceList.replaceChildren();
         message.textContent = 'Enregistrement…';
         try {
           const response = await fetch('/api/pushups', {
@@ -1320,11 +1325,27 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               challengeId: selectedChallenge.id,
-              name: form.elements.name.value,
+              name,
               count: Number(form.elements.count.value)
             })
           });
           const result = await response.json();
+          if (response.status === 409 && Array.isArray(result.choices)) {
+            const choices = result.choices.map(personName => {
+              const choice = document.createElement('button');
+              choice.type = 'button';
+              choice.textContent = personName;
+              choice.addEventListener('click', () => {
+                form.elements.name.value = personName;
+                submitEntry(personName, submit);
+              });
+              return choice;
+            });
+            personChoiceList.replaceChildren(...choices);
+            personChoices.hidden = false;
+            message.textContent = result.error;
+            return;
+          }
           if (!response.ok) throw new Error(result.error);
           form.elements.count.value = '';
           message.textContent = 'Ton ajout a été enregistré !';
@@ -1334,6 +1355,12 @@
         } finally {
           submit.disabled = false;
         }
+      }
+
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!selectedChallenge || !form.reportValidity()) return;
+        submitEntry(form.elements.name.value, form.querySelector('button'));
       });
 
       adminLogin.addEventListener('submit', async event => {

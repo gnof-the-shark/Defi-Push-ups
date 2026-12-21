@@ -58,11 +58,7 @@ module.exports = async function handler(request, response) {
 
   const filename = `${randomUUID()}.${extension}`;
   try {
-    if (process.env.VERCEL) {
-      if (!process.env.BLOB_READ_WRITE_TOKEN) {
-        sendJson(response, 503, { error: 'Le stockage Vercel Blob n’est pas configuré.' });
-        return;
-      }
+    if (process.env.VERCEL || process.env.BLOB_READ_WRITE_TOKEN) {
       const blob = await put(filename, buffer, {
         access: 'public',
         addRandomSuffix: true,
@@ -76,7 +72,8 @@ module.exports = async function handler(request, response) {
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(path.join(directory, filename), buffer);
     sendJson(response, 201, { url: `/uploads/${filename}` });
-  } catch {
+  } catch (error) {
+    console.error('Échec du téléversement de la photo :', error);
     sendJson(response, 500, { error: 'Impossible d’enregistrer la photo.' });
   }
 };

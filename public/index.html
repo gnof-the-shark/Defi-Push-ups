@@ -154,6 +154,8 @@
       .challenge-description { white-space: pre-wrap; }
       .admin-challenge { display: grid; gap: .75rem; }
       .admin-challenge-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+      .admin-people { border-top: 1px solid #e4e3dc; padding-top: .75rem; }
+      .admin-person-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-top: .75rem; }
       .admin-photo-preview { max-width: 16rem; }
       .admin-challenge form[hidden], #admin-dashboard[hidden] { display: none; }
       .secondary-button { color: #20231f; background: #e8ebe6; }
@@ -557,6 +559,15 @@
           title.textContent = `${challenge.name} — ${challenge.total.toLocaleString('fr-FR')} ${challenge.unit || defaultUnit}${challenge.active ? '' : ' (archivé)'}`;
           const actions = document.createElement('div');
           actions.className = 'admin-challenge-actions';
+          const peopleDetails = document.createElement('details');
+          peopleDetails.className = 'admin-people';
+          const peopleSummary = document.createElement('summary');
+          peopleSummary.textContent = 'Modifier les totaux des personnes';
+          const peopleList = document.createElement('div');
+          peopleDetails.append(peopleSummary, peopleList);
+          peopleDetails.addEventListener('toggle', () => {
+            if (peopleDetails.open) loadAdminPeople(challenge, peopleList);
+          });
           const edit = document.createElement('button');
           edit.type = 'button';
           edit.textContent = 'Modifier';
@@ -626,7 +637,7 @@
             photoLabel, photoPreview, removePhotoLabel, save, cancel
           );
           actions.append(edit, toggle);
-          card.append(title, actions, editForm);
+          card.append(title, actions, editForm, peopleDetails);
           list.append(card);
 
           edit.addEventListener('click', () => { editForm.hidden = false; });
@@ -664,6 +675,80 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Impossible de charger les défis.');
         renderAdminChallenges(result);
+      }
+
+      async function loadAdminPeople(challenge, container) {
+        container.textContent = 'Chargement…';
+        try {
+          const response = await fetch(
+            `/api/pushups?challengeId=${encodeURIComponent(challenge.id)}&admin=1`,
+            { cache: 'no-store' }
+          );
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Impossible de charger les totaux.');
+
+          const people = new Map();
+          result.forEach(({ name, count }) => {
+            const key = normalizedName(name);
+            const person = people.get(key);
+            if (person) person.count += count;
+            else people.set(key, { name: name.trim(), count });
+          });
+          container.replaceChildren();
+          if (people.size === 0) {
+            container.textContent = 'Aucune personne inscrite pour ce défi.';
+            return;
+          }
+
+          [...people.values()]
+            .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+            .forEach(person => {
+              const personForm = document.createElement('form');
+              personForm.className = 'admin-person-form';
+              const label = document.createElement('label');
+              label.textContent = `${person.name} — ${challenge.unit || defaultUnit}`;
+              const input = document.createElement('input');
+              input.type = 'number';
+              input.min = '0';
+              input.step = '1';
+              input.value = String(person.count);
+              input.required = true;
+              label.append(input);
+              const save = document.createElement('button');
+              save.type = 'submit';
+              save.textContent = 'Enregistrer';
+              personForm.append(label, save);
+              personForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (!personForm.reportValidity()) return;
+                save.disabled = true;
+                adminMessage.textContent = 'Enregistrement du total…';
+                try {
+                  const updateResponse = await fetch('/api/pushups', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      challengeId: challenge.id,
+                      name: person.name,
+                      count: Number(input.value)
+                    })
+                  });
+                  const updateResult = await updateResponse.json();
+                  if (!updateResponse.ok) throw new Error(updateResult.error || 'Impossible de modifier ce total.');
+                  await Promise.all([loadAdminChallenges(), loadChallenges()]);
+                  if (selectedChallenge?.id === challenge.id && challenge.active) await loadEntries();
+                  adminMessage.textContent = 'Total mis à jour.';
+                } catch (error) {
+                  adminMessage.textContent = error.message || 'Impossible de modifier ce total.';
+                } finally {
+                  save.disabled = false;
+                }
+              });
+              container.append(personForm);
+            });
+        } catch (error) {
+          container.textContent = error.message || 'Impossible de charger les totaux.';
+        }
       }
 
       async function updateChallenge(changes) {

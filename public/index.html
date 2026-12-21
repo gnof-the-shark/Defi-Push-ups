@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f5f4ef">
-    <title>Défi Push-ups</title>
+    <title>Défi White</title>
     <style>
       :root {
         color-scheme: light;
@@ -150,8 +150,11 @@
       }
       .challenge-card { width: 100%; color: inherit; background: #fff; text-align: left; }
       .challenge-card:hover { border-color: #236b4c; background: #f7faf7; }
+      .challenge-card img, .challenge-photo { display: block; width: 100%; max-height: 18rem; margin-bottom: .75rem; border-radius: .5rem; object-fit: cover; }
+      .challenge-description { white-space: pre-wrap; }
       .admin-challenge { display: grid; gap: .75rem; }
       .admin-challenge-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+      .admin-photo-preview { max-width: 16rem; }
       .admin-challenge form[hidden], #admin-dashboard[hidden] { display: none; }
       .secondary-button { color: #20231f; background: #e8ebe6; }
       footer { padding: 1.5rem; text-align: center; }
@@ -184,7 +187,7 @@
   </head>
   <body>
     <header>
-      <h1>Défi Push-ups</h1>
+      <h1>Défi White</h1>
       <nav aria-label="Navigation principale">
         <a href="#accueil" data-view="accueil">Accueil</a>
         <a href="#total" data-view="total">Classement</a>
@@ -203,8 +206,10 @@
       <section id="defi" hidden>
         <p class="eyebrow">On se dépasse ensemble</p>
         <h2 id="challenge-title">Le défi de tout le monde</h2>
+        <img class="challenge-photo" id="challenge-photo" alt="" hidden>
+        <p class="challenge-description muted" id="challenge-description" hidden></p>
         <p class="total" data-total>—</p>
-        <p class="muted">push-ups réalisés au total</p>
+        <p class="muted">Total cumulé</p>
         <div class="milestones">
           <h3>Nos objectifs</h3>
           <p class="muted" id="next-goal">Chargement des objectifs…</p>
@@ -212,7 +217,7 @@
             <div class="milestone-track" id="milestone-track">
               <div class="progress-line">
                 <div class="progress-current" id="progress-current" data-edge="start">0</div>
-                <div class="progress-rail" role="progressbar" aria-label="Progression vers un million de push-ups" aria-valuemin="0" aria-valuemax="1000000" aria-valuenow="0">
+                <div class="progress-rail" role="progressbar" aria-label="Progression du défi" aria-valuemin="0" aria-valuemax="1000000" aria-valuenow="0">
                   <div class="progress-fill"></div>
                 </div>
               </div>
@@ -223,11 +228,11 @@
       </section>
 
       <section id="total" hidden>
-        <p class="eyebrow">Chaque répétition compte</p>
+        <p class="eyebrow">Chaque unité compte</p>
         <h2>Le classement</h2>
-        <p>Tout le monde : <strong data-total>—</strong> push-ups</p>
+        <p id="total-summary">Total : <strong data-total>—</strong></p>
         <table>
-          <thead><tr><th>Personne</th><th>Push-ups</th></tr></thead>
+          <thead><tr><th>Personne</th><th id="unit-heading">Unités</th></tr></thead>
           <tbody id="people"></tbody>
         </table>
         <p class="muted" id="empty" hidden>Aucune inscription pour le moment.</p>
@@ -235,12 +240,12 @@
 
       <section id="ajouter" hidden>
         <p class="eyebrow">À toi de jouer</p>
-        <h2 id="submission-title">Ajouter des push-ups</h2>
+        <h2 id="submission-title">Ajouter au défi</h2>
         <form id="submission">
           <label for="name">Ton nom
             <input id="name" name="name" maxlength="80" autocomplete="name" required>
           </label>
-          <label for="count">Nombre de push-ups
+          <label for="count"><span id="count-label-text">Quantité</span>
             <input id="count" name="count" type="number" min="1" step="1" inputmode="numeric" required>
           </label>
           <button type="submit">Enregistrer</button>
@@ -264,6 +269,18 @@
             <label for="new-challenge-name">Nom du défi
               <input id="new-challenge-name" name="name" maxlength="80" required>
             </label>
+            <label for="new-challenge-unit">Unité de mesure
+              <input id="new-challenge-unit" name="unit" maxlength="40" value="push-ups" required>
+            </label>
+            <label for="new-challenge-description">Description (facultative)
+              <textarea id="new-challenge-description" name="description" maxlength="1000" rows="4"></textarea>
+            </label>
+            <label for="new-challenge-milestones">Objectifs (séparés par des virgules)
+              <input id="new-challenge-milestones" name="milestones" value="1000, 5000, 10000, 25000, 50000, 75000, 100000, 250000, 500000, 1000000" required>
+            </label>
+            <label for="new-challenge-photo">Photo (facultative, JPG, PNG ou WebP, max. 2 Mo)
+              <input id="new-challenge-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+            </label>
             <button type="submit">Créer le défi</button>
           </form>
           <h3>Gérer les défis</h3>
@@ -274,7 +291,7 @@
     </main>
 
     <footer>
-      <button id="admin-trigger" type="button" aria-label="Accès administrateur">© Défi Push-ups</button>
+      <button id="admin-trigger" type="button" aria-label="Accès administrateur">© Défi White</button>
     </footer>
 
     <script>
@@ -286,38 +303,60 @@
       const adminLogin = document.getElementById('admin-login');
       const adminMessage = document.getElementById('admin-message');
       const adminDashboard = document.getElementById('admin-dashboard');
-      const goals = [1000, 5000, 10000, 25000, 50000, 75000, 100000, 250000, 500000, 1000000];
+      const defaultMilestones = [1000, 5000, 10000, 25000, 50000, 75000, 100000, 250000, 500000, 1000000];
+      const defaultUnit = 'push-ups';
       let entries = [];
       let challenges = [];
       let selectedChallenge = null;
       let adminUnlocked = false;
       let footerClicks = 0;
 
-      const milestoneList = document.getElementById('milestone-list');
-      goals.forEach((goal, index) => {
-        const item = document.createElement('li');
-        item.className = 'milestone';
-        item.dataset.goal = goal;
-        item.style.setProperty('--goal-position', `${(index + 1) * 10}%`);
-        const marker = document.createElement('span');
-        marker.className = 'milestone-marker';
-        marker.setAttribute('aria-hidden', 'true');
-        const label = document.createElement('span');
-        label.className = 'milestone-label';
-        label.append(document.createTextNode(goal.toLocaleString('fr-FR')));
-        const unit = document.createElement('small');
-        unit.textContent = 'push-ups';
-        label.append(unit);
-        item.append(marker, label);
-        milestoneList.append(item);
-      });
-
       function normalizedName(name) {
         return name.normalize('NFD').replace(/\p{Diacritic}/gu, '')
           .trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr-FR');
       }
 
+      function setChallengeDetails(challenge) {
+        document.getElementById('challenge-title').textContent = challenge.name;
+        const description = document.getElementById('challenge-description');
+        description.textContent = challenge.description || '';
+        description.hidden = !challenge.description;
+        const photo = document.getElementById('challenge-photo');
+        if (challenge.photoUrl) photo.src = challenge.photoUrl;
+        else photo.removeAttribute('src');
+        photo.alt = challenge.photoUrl ? challenge.name : '';
+        photo.hidden = !challenge.photoUrl;
+        document.getElementById('submission-title').textContent = `Ajouter au défi — ${challenge.name}`;
+        document.getElementById('count-label-text').textContent = `Quantité (${challenge.unit || defaultUnit})`;
+      }
+
+      function readImageAsBase64(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.addEventListener('load', () => resolve(String(reader.result).split(',')[1]));
+          reader.addEventListener('error', () => reject(new Error('Impossible de lire la photo sélectionnée.')));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function uploadChallengePhoto(file) {
+        if (file.size > 2 * 1024 * 1024) throw new Error('La photo doit faire 2 Mo ou moins.');
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+          throw new Error('Choisis une image JPG, PNG ou WebP.');
+        }
+        const response = await fetch('/api/challenge-photo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contentType: file.type, data: await readImageAsBase64(file) })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Impossible de téléverser la photo.');
+        return result.url;
+      }
+
       function renderMilestones(total) {
+        const goals = selectedChallenge?.milestones || defaultMilestones;
+        const unit = selectedChallenge?.unit || defaultUnit;
         const cappedTotal = Math.min(total, goals[goals.length - 1]);
         let progress = 0;
         let previousGoal = 0;
@@ -333,9 +372,30 @@
         }
 
         const track = document.getElementById('milestone-track');
+        const list = document.getElementById('milestone-list');
+        list.replaceChildren();
+        goals.forEach((goal, index) => {
+          const item = document.createElement('li');
+          item.className = 'milestone';
+          item.dataset.goal = goal;
+          item.style.setProperty('--goal-position', `${((index + 1) / goals.length) * 100}%`);
+          const marker = document.createElement('span');
+          marker.className = 'milestone-marker';
+          marker.setAttribute('aria-hidden', 'true');
+          const label = document.createElement('span');
+          label.className = 'milestone-label';
+          label.append(document.createTextNode(goal.toLocaleString('fr-FR')));
+          const unitLabel = document.createElement('small');
+          unitLabel.textContent = unit;
+          label.append(unitLabel);
+          item.append(marker, label);
+          list.append(item);
+        });
         track.style.setProperty('--progress', `${progress}%`);
         const rail = track.querySelector('.progress-rail');
+        rail.setAttribute('aria-valuemax', String(goals[goals.length - 1]));
         rail.setAttribute('aria-valuenow', String(cappedTotal));
+        rail.setAttribute('aria-label', `Progression vers ${goals[goals.length - 1].toLocaleString('fr-FR')} ${unit}`);
         track.querySelector('.progress-fill').style.width = `${progress}%`;
         const current = document.getElementById('progress-current');
         current.textContent = total.toLocaleString('fr-FR');
@@ -344,12 +404,12 @@
         document.querySelectorAll('.milestone').forEach(item => {
           const complete = total >= Number(item.dataset.goal);
           item.classList.toggle('complete', complete);
-          item.setAttribute('aria-label', `${Number(item.dataset.goal).toLocaleString('fr-FR')} push-ups${complete ? ', objectif atteint' : ''}`);
+          item.setAttribute('aria-label', `${Number(item.dataset.goal).toLocaleString('fr-FR')} ${unit}${complete ? ', objectif atteint' : ''}`);
         });
 
         const nextGoal = goals.find(goal => total < goal);
         document.getElementById('next-goal').textContent = nextGoal
-          ? `Prochain objectif : ${nextGoal.toLocaleString('fr-FR')} push-ups`
+          ? `Prochain objectif : ${nextGoal.toLocaleString('fr-FR')} ${unit}`
           : 'Tous les objectifs sont atteints !';
       }
 
@@ -358,6 +418,13 @@
         document.querySelectorAll('[data-total]').forEach(element => {
           element.textContent = total.toLocaleString('fr-FR');
         });
+        const unit = selectedChallenge?.unit || defaultUnit;
+        const summary = document.getElementById('total-summary');
+        const summaryTotal = document.createElement('strong');
+        summaryTotal.textContent = `${total.toLocaleString('fr-FR')} ${unit}`;
+        summary.replaceChildren(document.createTextNode('Total : '), summaryTotal);
+        document.getElementById('unit-heading').textContent = unit;
+        document.getElementById('count-label-text').textContent = `Quantité (${unit})`;
         renderMilestones(total);
 
         const people = new Map();
@@ -387,20 +454,70 @@
         const response = await fetch('/api/challenges', { cache: 'no-store' });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Impossible de charger les défis.');
+        const previousChallengeId = selectedChallenge?.id;
         challenges = result;
         const list = document.getElementById('challenge-list');
         const status = document.getElementById('challenge-list-message');
         list.replaceChildren();
+
+        const currentView = location.hash.slice(1);
+        const previousSelection = challenges.find(challenge => challenge.id === previousChallengeId);
+        selectedChallenge = challenges.length === 1
+          ? challenges[0]
+          : previousSelection || null;
+
+        if (selectedChallenge) {
+          setChallengeDetails(selectedChallenge);
+        }
+
         if (challenges.length === 0) {
           status.textContent = 'Aucun défi en cours pour le moment.';
+          status.hidden = false;
+          list.hidden = true;
+          if (['defi', 'total', 'ajouter'].includes(currentView)) location.hash = 'accueil';
           return;
         }
-        status.textContent = 'Choisis un défi pour voir sa progression et y ajouter tes push-ups.';
+
+        if (challenges.length === 1) {
+          status.hidden = true;
+          list.hidden = true;
+          if (currentView !== 'admin' && currentView !== 'defi' &&
+            currentView !== 'total' && currentView !== 'ajouter') {
+            location.hash = 'defi';
+          }
+          if (previousChallengeId !== selectedChallenge.id) loadEntries();
+          return;
+        }
+
+        status.hidden = false;
+        list.hidden = false;
+        status.textContent = 'Choisis un défi pour voir sa progression et y participer.';
+        if (!selectedChallenge && ['defi', 'total', 'ajouter'].includes(currentView)) {
+          location.hash = 'accueil';
+        }
         challenges.forEach(challenge => {
           const button = document.createElement('button');
           button.className = 'challenge-card';
           button.type = 'button';
-          button.textContent = `${challenge.name} — ${challenge.total.toLocaleString('fr-FR')} push-ups`;
+          if (challenge.photoUrl) {
+            const image = document.createElement('img');
+            image.src = challenge.photoUrl;
+            image.alt = challenge.name;
+            image.loading = 'lazy';
+            button.append(image);
+          }
+          const title = document.createElement('strong');
+          title.textContent = challenge.name;
+          button.append(title);
+          if (challenge.description) {
+            const description = document.createElement('span');
+            description.className = 'challenge-description muted';
+            description.textContent = challenge.description;
+            button.append(description);
+          }
+          const total = document.createElement('span');
+          total.textContent = `${challenge.total.toLocaleString('fr-FR')} ${challenge.unit || defaultUnit}`;
+          button.append(total);
           button.addEventListener('click', () => selectChallenge(challenge));
           list.append(button);
         });
@@ -421,8 +538,7 @@
 
       function selectChallenge(challenge) {
         selectedChallenge = challenge;
-        document.getElementById('challenge-title').textContent = challenge.name;
-        document.getElementById('submission-title').textContent = `Ajouter des push-ups — ${challenge.name}`;
+        setChallengeDetails(challenge);
         location.hash = 'defi';
         loadEntries();
       }
@@ -438,7 +554,7 @@
           const card = document.createElement('article');
           card.className = 'admin-challenge';
           const title = document.createElement('strong');
-          title.textContent = `${challenge.name} — ${challenge.total.toLocaleString('fr-FR')} push-ups${challenge.active ? '' : ' (archivé)'}`;
+          title.textContent = `${challenge.name} — ${challenge.total.toLocaleString('fr-FR')} ${challenge.unit || defaultUnit}${challenge.active ? '' : ' (archivé)'}`;
           const actions = document.createElement('div');
           actions.className = 'admin-challenge-actions';
           const edit = document.createElement('button');
@@ -458,6 +574,46 @@
           input.required = true;
           input.value = challenge.name;
           label.append(input);
+          const unitLabel = document.createElement('label');
+          unitLabel.textContent = 'Unité de mesure';
+          const unitInput = document.createElement('input');
+          unitInput.name = 'unit';
+          unitInput.maxLength = 40;
+          unitInput.required = true;
+          unitInput.value = challenge.unit || defaultUnit;
+          unitLabel.append(unitInput);
+          const milestonesLabel = document.createElement('label');
+          milestonesLabel.textContent = 'Objectifs (séparés par des virgules)';
+          const milestonesInput = document.createElement('input');
+          milestonesInput.name = 'milestones';
+          milestonesInput.required = true;
+          milestonesInput.value = (challenge.milestones || defaultMilestones).join(', ');
+          milestonesLabel.append(milestonesInput);
+          const descriptionLabel = document.createElement('label');
+          descriptionLabel.textContent = 'Description facultative';
+          const descriptionInput = document.createElement('textarea');
+          descriptionInput.name = 'description';
+          descriptionInput.maxLength = 1000;
+          descriptionInput.rows = 3;
+          descriptionInput.value = challenge.description || '';
+          descriptionLabel.append(descriptionInput);
+          const photoLabel = document.createElement('label');
+          photoLabel.textContent = 'Photo facultative (JPG, PNG ou WebP, max. 2 Mo)';
+          const photoInput = document.createElement('input');
+          photoInput.name = 'photo';
+          photoInput.type = 'file';
+          photoInput.accept = 'image/jpeg,image/png,image/webp';
+          photoLabel.append(photoInput);
+          const photoPreview = document.createElement('img');
+          photoPreview.className = 'challenge-photo admin-photo-preview';
+          photoPreview.alt = challenge.name;
+          photoPreview.hidden = !challenge.photoUrl;
+          if (challenge.photoUrl) photoPreview.src = challenge.photoUrl;
+          const removePhotoLabel = document.createElement('label');
+          const removePhotoInput = document.createElement('input');
+          removePhotoInput.name = 'removePhoto';
+          removePhotoInput.type = 'checkbox';
+          removePhotoLabel.append(removePhotoInput, document.createTextNode(' Retirer la photo actuelle'));
           const save = document.createElement('button');
           save.type = 'submit';
           save.textContent = 'Enregistrer';
@@ -465,7 +621,10 @@
           cancel.type = 'button';
           cancel.className = 'secondary-button';
           cancel.textContent = 'Annuler';
-          editForm.append(label, save, cancel);
+          editForm.append(
+            label, unitLabel, milestonesLabel, descriptionLabel,
+            photoLabel, photoPreview, removePhotoLabel, save, cancel
+          );
           actions.append(edit, toggle);
           card.append(title, actions, editForm);
           list.append(card);
@@ -474,12 +633,30 @@
           cancel.addEventListener('click', () => { editForm.hidden = true; });
           editForm.addEventListener('submit', async event => {
             event.preventDefault();
-            await updateChallenge({ id: challenge.id, name: input.value.trim() });
+            const changes = {
+              id: challenge.id,
+              name: input.value.trim(),
+              unit: unitInput.value.trim(),
+              milestones: parseMilestones(milestonesInput.value),
+              description: descriptionInput.value.trim()
+            };
+            try {
+              const file = photoInput.files[0];
+              if (file) changes.photoUrl = await uploadChallengePhoto(file);
+              else if (removePhotoInput.checked) changes.photoUrl = '';
+              await updateChallenge(changes);
+            } catch (error) {
+              adminMessage.textContent = error.message || 'Impossible de téléverser la photo.';
+            }
           });
           toggle.addEventListener('click', async () => {
             await updateChallenge({ id: challenge.id, active: !challenge.active });
           });
         });
+      }
+
+      function parseMilestones(value) {
+        return value.split(',').map(part => Number(part.trim()));
       }
 
       async function loadAdminChallenges() {
@@ -504,7 +681,9 @@
             selectedChallenge = challenges.find(challenge => challenge.id === result.id) || null;
             if (selectedChallenge) {
               document.getElementById('challenge-title').textContent = selectedChallenge.name;
-              document.getElementById('submission-title').textContent = `Ajouter des push-ups — ${selectedChallenge.name}`;
+              document.getElementById('submission-title').textContent = `Ajouter au défi — ${selectedChallenge.name}`;
+              document.getElementById('count-label-text').textContent = `Quantité (${selectedChallenge.unit || defaultUnit})`;
+              await loadEntries();
             } else {
               location.hash = 'accueil';
             }
@@ -545,6 +724,10 @@
 
       function showView() {
         let current = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'accueil';
+        if (current === 'accueil' && challenges.length === 1 && selectedChallenge) {
+          current = 'defi';
+          location.hash = 'defi';
+        }
         if ((current === 'defi' || current === 'total' || current === 'ajouter') && !selectedChallenge) {
           current = 'accueil';
           location.hash = 'accueil';
@@ -555,6 +738,8 @@
         }
         sections.forEach(section => { section.hidden = section.id !== current; });
         links.forEach(link => {
+          const needsChallenge = link.dataset.view === 'total' || link.dataset.view === 'ajouter';
+          link.hidden = needsChallenge && (!selectedChallenge || current === 'accueil');
           if (link.dataset.view === current) link.setAttribute('aria-current', 'page');
           else link.removeAttribute('aria-current');
         });
@@ -580,7 +765,7 @@
           const result = await response.json();
           if (!response.ok) throw new Error(result.error);
           form.elements.count.value = '';
-          message.textContent = 'Tes push-ups ont été ajoutés !';
+          message.textContent = 'Ton ajout a été enregistré !';
           await Promise.all([loadEntries(), loadChallenges()]);
         } catch (error) {
           message.textContent = error.message || 'Impossible d’enregistrer. Réessaie plus tard.';
@@ -614,10 +799,18 @@
         submit.disabled = true;
         adminMessage.textContent = 'Création…';
         try {
+          const photo = form.elements.photo.files[0];
+          const photoUrl = photo ? await uploadChallengePhoto(photo) : '';
           const response = await fetch('/api/challenges', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: form.elements.name.value.trim() })
+            body: JSON.stringify({
+              name: form.elements.name.value.trim(),
+              unit: form.elements.unit.value.trim(),
+              milestones: parseMilestones(form.elements.milestones.value),
+              description: form.elements.description.value.trim(),
+              photoUrl
+            })
           });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error);

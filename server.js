@@ -7,6 +7,7 @@ const page = path.join(__dirname, 'public', 'index.html');
 const apiHandlers = {
   '/api/admin': require('./api/admin'),
   '/api/challenges': require('./api/challenges'),
+  '/api/challenge-photo': require('./api/challenge-photo'),
   '/api/pushups': require('./api/pushups')
 };
 
@@ -23,9 +24,10 @@ async function handleApi(request, response, url, handler) {
   try {
     if (request.method === 'POST' || request.method === 'PATCH') {
       let body = '';
+      const bodyLimit = url.pathname === '/api/challenge-photo' ? 3 * 1024 * 1024 : 16_384;
       for await (const chunk of request) {
         body += chunk;
-        if (body.length > 16_384) {
+        if (body.length > bodyLimit) {
           sendJson(response, 413, { error: 'La demande est trop volumineuse.' });
           return;
         }
@@ -68,6 +70,27 @@ const server = http.createServer((request, response) => {
       'X-Content-Type-Options': 'nosniff'
     });
     fs.createReadStream(page).pipe(response);
+    return;
+  }
+
+  const uploadedImage = url.pathname.match(/^\/uploads\/([a-f0-9-]{36}\.(?:jpg|png|webp))$/);
+  if (request.method === 'GET' && uploadedImage) {
+    const file = path.join(__dirname, 'data', 'challenge-images', uploadedImage[1]);
+    const contentType = uploadedImage[1].endsWith('.png')
+      ? 'image/png'
+      : uploadedImage[1].endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+    fs.readFile(file, (error, image) => {
+      if (error) {
+        sendJson(response, 404, { error: 'Photo introuvable.' });
+        return;
+      }
+      response.writeHead(200, {
+        'Content-Type': contentType,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      response.end(image);
+    });
     return;
   }
 

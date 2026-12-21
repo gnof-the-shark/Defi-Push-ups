@@ -6,12 +6,10 @@ function sendJson(response, status, value) {
   response.json(value);
 }
 
-function getChallengeId(request) {
-  return request.query?.challengeId || store.defaultChallenge.id;
-}
-
 module.exports = async function handler(request, response) {
-  const challengeId = getChallengeId(request);
+  const challengeId = request.method === 'POST'
+    ? request.body?.challengeId ?? store.defaultChallenge.id
+    : request.query?.challengeId || store.defaultChallenge.id;
   try {
     const challenge = await store.findChallenge(challengeId);
     if (!challenge || !challenge.active) {
@@ -39,7 +37,7 @@ module.exports = async function handler(request, response) {
     const name = typeof submission.name === 'string' ? submission.name.trim() : '';
     const count = submission.count;
     if (!name || name.length > 80 || !Number.isSafeInteger(count) || count < 1) {
-      sendJson(response, 400, { error: 'Indiquez un nom et un nombre valide de push-ups.' });
+      sendJson(response, 400, { error: 'Indiquez un nom et une quantité valide.' });
       return;
     }
 

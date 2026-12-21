@@ -1,0 +1,69 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const rules = require('../lib/challenge-rules');
+
+test('legacy and maximum challenges default to collective mode without a target', () => {
+  assert.deepEqual(rules.normalizeSettings(), {
+    competitionMode: 'collective',
+    goalType: 'maximum',
+    targetValue: null,
+    endsAt: null
+  });
+  assert.deepEqual(rules.normalizeSettings({ goalType: 'maximum', targetValue: null }), {
+    competitionMode: 'collective',
+    goalType: 'maximum',
+    targetValue: null,
+    endsAt: null
+  });
+});
+
+test('goal settings require a positive target and a valid UTC end date', () => {
+  assert.equal(rules.normalizeSettings({ goalType: 'daily-minimum' }), null);
+  assert.equal(rules.normalizeSettings({ goalType: 'fixed-total', targetValue: 0 }), null);
+  assert.equal(rules.normalizeSettings({ endsAt: '2026-02-30T00:00:00.000Z' }), null);
+  assert.deepEqual(rules.normalizeSettings({
+    competitionMode: 'free-for-all',
+    goalType: 'daily-minimum',
+    targetValue: 20,
+    endsAt: '2026-12-31T23:59:00.000Z'
+  }), {
+    competitionMode: 'free-for-all',
+    goalType: 'daily-minimum',
+    targetValue: 20,
+    endsAt: '2026-12-31T23:59:00.000Z'
+  });
+});
+
+test('daily minimum surplus carries forward as covered days', () => {
+  const challenge = {
+    createdAt: '2026-01-01T10:00:00.000Z',
+    endsAt: '2026-01-05T00:00:00.000Z',
+    goalType: 'daily-minimum',
+    targetValue: 10
+  };
+  const status = rules.dailyMinimumStatus(challenge, [{ count: 35 }], new Date('2026-01-03T12:00:00.000Z'));
+  assert.deepEqual(status, {
+    completedDays: 2,
+    required: 20,
+    total: 35,
+    remaining: 0,
+    surplus: 15,
+    carriedDays: 1,
+    carriedPushups: 5
+  });
+});
+
+test('daily minimum reports a deficit and treats expired deadlines safely', () => {
+  const challenge = {
+    createdAt: '2026-01-01T10:00:00.000Z',
+    endsAt: '2026-01-03T10:00:00.000Z',
+    goalType: 'daily-minimum',
+    targetValue: 10
+  };
+  const status = rules.dailyMinimumStatus(challenge, [{ count: 27 }], new Date('2026-01-03T10:00:00.000Z'));
+  assert.equal(status.required, 30);
+  assert.equal(status.remaining, 3);
+  assert.equal(rules.isExpired(challenge.endsAt, Date.parse('2026-01-03T10:00:00.000Z')), true);
+  assert.equal(rules.isExpired('invalid'), false);
+  assert.equal(rules.dailyMinimumStatus({ ...challenge, createdAt: 'invalid' }, [], new Date()), null);
+});

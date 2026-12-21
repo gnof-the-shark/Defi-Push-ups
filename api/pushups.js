@@ -1,5 +1,6 @@
 const store = require('../lib/store');
 const auth = require('../lib/admin-auth');
+const rules = require('../lib/challenge-rules');
 
 function sendJson(response, status, value) {
   response.status(status).setHeader('Cache-Control', 'no-store');
@@ -23,7 +24,6 @@ module.exports = async function handler(request, response) {
       sendJson(response, 404, { error: 'Ce défi n’est pas disponible.' });
       return;
     }
-
     if (request.method === 'GET') {
       sendJson(response, 200, await store.getEntries(challengeId));
       return;
@@ -52,6 +52,11 @@ module.exports = async function handler(request, response) {
       return;
     }
 
+    if (rules.isExpired(challenge.endsAt)) {
+      sendJson(response, 410, { error: 'Ce défi est terminé : les inscriptions sont fermées.' });
+      return;
+    }
+
     const submission = request.body;
     if (!submission || typeof submission !== 'object' || Array.isArray(submission)) {
       sendJson(response, 400, { error: 'La demande est invalide.' });
@@ -65,7 +70,7 @@ module.exports = async function handler(request, response) {
       return;
     }
 
-    await store.addEntry(challengeId, { name, count });
+    await store.addEntry(challengeId, { name, count, createdAt: new Date().toISOString() });
     sendJson(response, 201, { name, count });
   } catch (error) {
     sendJson(response, error.status || 500, {

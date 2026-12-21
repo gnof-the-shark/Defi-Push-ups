@@ -1,5 +1,6 @@
 const auth = require('../lib/admin-auth');
 const store = require('../lib/store');
+const rules = require('../lib/challenge-rules');
 
 function sendJson(response, status, value) {
   response.status(status).setHeader('Cache-Control', 'no-store');
@@ -45,7 +46,8 @@ async function withTotals(challenges) {
     const entries = await store.getEntries(challenge.id);
     return {
       ...challenge,
-      total: entries.reduce((sum, entry) => sum + entry.count, 0)
+      total: entries.reduce((sum, entry) => sum + entry.count, 0),
+      dailyMinimumStatus: rules.dailyMinimumStatus(challenge, entries)
     };
   }));
 }
@@ -74,22 +76,29 @@ module.exports = async function handler(request, response) {
 
     if (request.method === 'POST') {
       const body = request.body || {};
+      const settings = rules.normalizeSettings({
+        competitionMode: body.competitionMode,
+        goalType: body.goalType,
+        targetValue: body.targetValue,
+        endsAt: body.endsAt === '' ? null : body.endsAt
+      });
       const unit = body.unit === undefined ? 'push-ups' : body.unit;
       const milestones = body.milestones === undefined
         ? store.defaultChallenge.milestones
         : normalizeMilestones(body.milestones);
       const description = body.description === undefined ? '' : body.description;
       const photoUrl = body.photoUrl === undefined ? '' : body.photoUrl;
-      if (!isValidName(body.name) || !isValidUnit(unit) || !milestones ||
+      if (!isValidName(body.name) || !isValidUnit(unit) || !milestones || !settings ||
         !isValidDescription(description) || !isValidPhotoUrl(photoUrl)) {
-        sendJson(response, 400, { error: 'Vérifie le nom, la description, l’unité, la photo et les objectifs.' });
+        sendJson(response, 400, { error: 'Vérifie le nom, la description, l’unité, la photo, les objectifs et les règles du défi.' });
         return;
       }
       const challenge = await store.createChallenge(body.name.trim(), {
         unit: unit.trim(),
         milestones,
         description: description.trim(),
-        photoUrl
+        photoUrl,
+        ...settings
       });
       sendJson(response, 201, challenge);
       return;
@@ -97,11 +106,26 @@ module.exports = async function handler(request, response) {
 
     if (request.method === 'PATCH') {
       const { id, name, active, unit, milestones, description, photoUrl } = request.body || {};
+      const body = request.body || {};
+      const existing = typeof id === 'string' ? await store.findChallenge(id) : null;
+      const settings = existing && (
+        body.competitionMode !== undefined || body.goalType !== undefined ||
+        body.targetValue !== undefined || body.endsAt !== undefined
+      ) ? rules.normalizeSettings({
+        competitionMode: body.competitionMode ?? existing.competitionMode,
+        goalType: body.goalType ?? existing.goalType,
+        targetValue: body.targetValue === undefined
+          ? (body.goalType === 'maximum' ? null : existing.targetValue)
+          : body.targetValue,
+        endsAt: body.endsAt === undefined ? existing.endsAt : body.endsAt === '' ? null : body.endsAt
+      }) : null;
       if (typeof id !== 'string' || (name !== undefined && !isValidName(name)) ||
         (active !== undefined && typeof active !== 'boolean') ||
         (unit !== undefined && !isValidUnit(unit)) ||
         (milestones !== undefined && !normalizeMilestones(milestones)) ||
         (description !== undefined && !isValidDescription(description)) ||
+        ((body.competitionMode !== undefined || body.goalType !== undefined ||
+          body.targetValue !== undefined || body.endsAt !== undefined) && !settings) ||
         (photoUrl !== undefined && !isValidPhotoUrl(photoUrl))) {
         sendJson(response, 400, { error: 'Les modifications du défi sont invalides.' });
         return;
@@ -113,6 +137,7 @@ module.exports = async function handler(request, response) {
       if (milestones !== undefined) changes.milestones = normalizeMilestones(milestones);
       if (description !== undefined) changes.description = description.trim();
       if (photoUrl !== undefined) changes.photoUrl = photoUrl;
+      if (settings) Object.assign(changes, settings);
       const challenge = await store.updateChallenge(id, changes);
       if (!challenge) {
         sendJson(response, 404, { error: 'Défi introuvable.' });

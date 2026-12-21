@@ -52,6 +52,117 @@
       .eyebrow { color: #587062; font-weight: 700; }
       .total { margin: .25rem 0; color: #236b4c; font-size: clamp(3.5rem, 15vw, 6rem); font-weight: 750; line-height: 1; }
       .muted { color: #656a64; }
+      .milestones { margin-top: 2.5rem; }
+      .milestones h3 { margin-bottom: .25rem; }
+      .milestone-scroll { overflow-x: auto; padding: 0 .25rem; }
+      .milestone-track {
+        position: relative;
+        min-width: 900px;
+        height: 8.5rem;
+        padding: 2.5rem 1.5rem 0;
+      }
+      .progress-line {
+        position: absolute;
+        top: 3.25rem;
+        right: 1.5rem;
+        left: 1.5rem;
+        height: .4rem;
+      }
+      .progress-rail {
+        width: 100%;
+        height: 100%;
+        border-radius: 999px;
+        background: #e4e3dc;
+      }
+      .progress-fill {
+        width: var(--progress, 0%);
+        height: 100%;
+        border-radius: inherit;
+        background: #236b4c;
+      }
+      .progress-current {
+        position: absolute;
+        top: -2.5rem;
+        left: var(--progress, 0%);
+        padding: .35rem .55rem;
+        border-radius: .5rem;
+        color: #fff;
+        background: #236b4c;
+        font-size: .85rem;
+        font-weight: 700;
+        white-space: nowrap;
+        transform: translateX(-50%);
+      }
+      .progress-current[data-edge="start"] { transform: translateX(0); }
+      .progress-current[data-edge="end"] { transform: translateX(-100%); }
+      .milestone-list {
+        position: absolute;
+        inset: 2.75rem 1.5rem auto;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .milestone {
+        position: absolute;
+        top: 0;
+        width: 0;
+        left: var(--goal-position);
+        color: #656a64;
+        text-align: center;
+      }
+      .milestone-marker {
+        position: absolute;
+        top: .25rem;
+        left: 0;
+        display: grid;
+        width: 1.35rem;
+        height: 1.35rem;
+        place-items: center;
+        border: 2px solid #aeb4ac;
+        border-radius: 50%;
+        background: #fff;
+        color: #fff;
+        font-size: .8rem;
+        font-weight: 800;
+        transform: translateX(-50%);
+      }
+      .milestone-label {
+        position: absolute;
+        top: 2rem;
+        left: 0;
+        width: 6rem;
+        font-size: .8rem;
+        line-height: 1.25;
+        transform: translateX(-50%);
+      }
+      .milestone-label small { display: block; font-size: .7rem; }
+      .milestone.complete { color: #236b4c; font-weight: 700; }
+      .milestone.complete .milestone-marker {
+        border-color: #236b4c;
+        background: #236b4c;
+      }
+      .milestone.complete .milestone-marker::after { content: "✓"; }
+      .challenge-list, .admin-list { display: grid; gap: .75rem; margin-top: 1.5rem; }
+      .challenge-card, .admin-challenge {
+        padding: 1rem;
+        border: 1px solid #e4e3dc;
+        border-radius: .75rem;
+      }
+      .challenge-card { width: 100%; color: inherit; background: #fff; text-align: left; }
+      .challenge-card:hover { border-color: #236b4c; background: #f7faf7; }
+      .admin-challenge { display: grid; gap: .75rem; }
+      .admin-challenge-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+      .admin-challenge form[hidden], #admin-dashboard[hidden] { display: none; }
+      .secondary-button { color: #20231f; background: #e8ebe6; }
+      footer { padding: 1.5rem; text-align: center; }
+      #admin-trigger {
+        padding: .25rem;
+        color: #656a64;
+        background: transparent;
+        font-size: .85rem;
+        font-weight: 400;
+      }
+      #admin-trigger:hover { color: #236b4c; background: transparent; }
 
       table { width: 100%; margin-top: 1.5rem; border-collapse: collapse; text-align: left; }
       th, td { padding: .85rem .5rem; border-bottom: 1px solid #e4e3dc; }
@@ -76,7 +187,7 @@
       <h1>Défi Push-ups</h1>
       <nav aria-label="Navigation principale">
         <a href="#accueil" data-view="accueil">Accueil</a>
-        <a href="#total" data-view="total">Total</a>
+        <a href="#total" data-view="total">Classement</a>
         <a href="#ajouter" data-view="ajouter">Ajouter des push-ups</a>
       </nav>
     </header>
@@ -84,9 +195,31 @@
     <main>
       <section id="accueil">
         <p class="eyebrow">On se dépasse ensemble</p>
-        <h2>Le défi de tout le monde</h2>
+        <h2>Choisis ton défi</h2>
+        <p class="muted" id="challenge-list-message">Chargement des défis…</p>
+        <div class="challenge-list" id="challenge-list"></div>
+      </section>
+
+      <section id="defi" hidden>
+        <p class="eyebrow">On se dépasse ensemble</p>
+        <h2 id="challenge-title">Le défi de tout le monde</h2>
         <p class="total" data-total>—</p>
         <p class="muted">push-ups réalisés au total</p>
+        <div class="milestones">
+          <h3>Nos objectifs</h3>
+          <p class="muted" id="next-goal">Chargement des objectifs…</p>
+          <div class="milestone-scroll" tabindex="0" aria-label="Frise des objectifs, défilement horizontal possible">
+            <div class="milestone-track" id="milestone-track">
+              <div class="progress-line">
+                <div class="progress-current" id="progress-current" data-edge="start">0</div>
+                <div class="progress-rail" role="progressbar" aria-label="Progression vers un million de push-ups" aria-valuemin="0" aria-valuemax="1000000" aria-valuenow="0">
+                  <div class="progress-fill"></div>
+                </div>
+              </div>
+              <ol class="milestone-list" id="milestone-list"></ol>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section id="total" hidden>
@@ -102,7 +235,7 @@
 
       <section id="ajouter" hidden>
         <p class="eyebrow">À toi de jouer</p>
-        <h2>Ajouter des push-ups</h2>
+        <h2 id="submission-title">Ajouter des push-ups</h2>
         <form id="submission">
           <label for="name">Ton nom
             <input id="name" name="name" maxlength="80" autocomplete="name" required>
@@ -114,26 +247,118 @@
         </form>
         <p id="message" role="status" aria-live="polite"></p>
       </section>
+
+      <section id="admin" hidden>
+        <p class="eyebrow">Espace privé</p>
+        <h2>Administration des défis</h2>
+        <form id="admin-login">
+          <label for="admin-password">Mot de passe administrateur
+            <input id="admin-password" name="password" type="password" autocomplete="current-password" required>
+          </label>
+          <button type="submit">Se connecter</button>
+        </form>
+        <p id="admin-message" role="status" aria-live="polite"></p>
+        <div id="admin-dashboard" hidden>
+          <h3>Créer un défi</h3>
+          <form id="new-challenge">
+            <label for="new-challenge-name">Nom du défi
+              <input id="new-challenge-name" name="name" maxlength="80" required>
+            </label>
+            <button type="submit">Créer le défi</button>
+          </form>
+          <h3>Gérer les défis</h3>
+          <div class="admin-list" id="admin-challenges"></div>
+          <button class="secondary-button" id="admin-logout" type="button">Se déconnecter</button>
+        </div>
+      </section>
     </main>
 
+    <footer>
+      <button id="admin-trigger" type="button" aria-label="Accès administrateur">© Défi Push-ups</button>
+    </footer>
+
     <script>
-      const views = ['accueil', 'total', 'ajouter'];
+      const views = ['accueil', 'defi', 'total', 'ajouter', 'admin'];
       const sections = views.map(view => document.getElementById(view));
       const links = [...document.querySelectorAll('nav a')];
       const form = document.getElementById('submission');
       const message = document.getElementById('message');
+      const adminLogin = document.getElementById('admin-login');
+      const adminMessage = document.getElementById('admin-message');
+      const adminDashboard = document.getElementById('admin-dashboard');
+      const goals = [1000, 5000, 10000, 25000, 50000, 75000, 100000, 250000, 500000, 1000000];
       let entries = [];
+      let challenges = [];
+      let selectedChallenge = null;
+      let adminUnlocked = false;
+      let footerClicks = 0;
+
+      const milestoneList = document.getElementById('milestone-list');
+      goals.forEach((goal, index) => {
+        const item = document.createElement('li');
+        item.className = 'milestone';
+        item.dataset.goal = goal;
+        item.style.setProperty('--goal-position', `${(index + 1) * 10}%`);
+        const marker = document.createElement('span');
+        marker.className = 'milestone-marker';
+        marker.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.className = 'milestone-label';
+        label.append(document.createTextNode(goal.toLocaleString('fr-FR')));
+        const unit = document.createElement('small');
+        unit.textContent = 'push-ups';
+        label.append(unit);
+        item.append(marker, label);
+        milestoneList.append(item);
+      });
 
       function normalizedName(name) {
         return name.normalize('NFD').replace(/\p{Diacritic}/gu, '')
           .trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr-FR');
       }
 
-      function render() {
+      function renderMilestones(total) {
+        const cappedTotal = Math.min(total, goals[goals.length - 1]);
+        let progress = 0;
+        let previousGoal = 0;
+        for (let index = 0; index < goals.length; index += 1) {
+          const goal = goals[index];
+          if (cappedTotal >= goal) {
+            progress = (index + 1) * 10;
+            previousGoal = goal;
+          } else {
+            progress = (index + (cappedTotal - previousGoal) / (goal - previousGoal)) * 10;
+            break;
+          }
+        }
+
+        const track = document.getElementById('milestone-track');
+        track.style.setProperty('--progress', `${progress}%`);
+        const rail = track.querySelector('.progress-rail');
+        rail.setAttribute('aria-valuenow', String(cappedTotal));
+        track.querySelector('.progress-fill').style.width = `${progress}%`;
+        const current = document.getElementById('progress-current');
+        current.textContent = total.toLocaleString('fr-FR');
+        current.dataset.edge = progress === 0 ? 'start' : progress === 100 ? 'end' : '';
+
+        document.querySelectorAll('.milestone').forEach(item => {
+          const complete = total >= Number(item.dataset.goal);
+          item.classList.toggle('complete', complete);
+          item.setAttribute('aria-label', `${Number(item.dataset.goal).toLocaleString('fr-FR')} push-ups${complete ? ', objectif atteint' : ''}`);
+        });
+
+        const nextGoal = goals.find(goal => total < goal);
+        document.getElementById('next-goal').textContent = nextGoal
+          ? `Prochain objectif : ${nextGoal.toLocaleString('fr-FR')} push-ups`
+          : 'Tous les objectifs sont atteints !';
+      }
+
+      function renderEntries() {
         const total = entries.reduce((sum, entry) => sum + entry.count, 0);
         document.querySelectorAll('[data-total]').forEach(element => {
           element.textContent = total.toLocaleString('fr-FR');
         });
+        renderMilestones(total);
 
         const people = new Map();
         entries.forEach(({ name, count }) => {
@@ -142,7 +367,6 @@
           if (person) person.count += count;
           else people.set(key, { name: name.trim(), count });
         });
-
         const body = document.getElementById('people');
         body.replaceChildren();
         [...people.values()]
@@ -159,29 +383,187 @@
         document.getElementById('empty').hidden = people.size > 0;
       }
 
+      async function loadChallenges() {
+        const response = await fetch('/api/challenges', { cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Impossible de charger les défis.');
+        challenges = result;
+        const list = document.getElementById('challenge-list');
+        const status = document.getElementById('challenge-list-message');
+        list.replaceChildren();
+        if (challenges.length === 0) {
+          status.textContent = 'Aucun défi en cours pour le moment.';
+          return;
+        }
+        status.textContent = 'Choisis un défi pour voir sa progression et y ajouter tes push-ups.';
+        challenges.forEach(challenge => {
+          const button = document.createElement('button');
+          button.className = 'challenge-card';
+          button.type = 'button';
+          button.textContent = `${challenge.name} — ${challenge.total.toLocaleString('fr-FR')} push-ups`;
+          button.addEventListener('click', () => selectChallenge(challenge));
+          list.append(button);
+        });
+      }
+
       async function loadEntries() {
+        if (!selectedChallenge) return;
         try {
-          const response = await fetch('/api/pushups', { cache: 'no-store' });
-          if (!response.ok) throw new Error();
-          entries = await response.json();
-          render();
-        } catch {
-          message.textContent = 'Impossible de charger les inscriptions. Réessaie plus tard.';
+          const response = await fetch(`/api/pushups?challengeId=${encodeURIComponent(selectedChallenge.id)}`, { cache: 'no-store' });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Impossible de charger les inscriptions.');
+          entries = result;
+          renderEntries();
+        } catch (error) {
+          message.textContent = error.message;
+        }
+      }
+
+      function selectChallenge(challenge) {
+        selectedChallenge = challenge;
+        document.getElementById('challenge-title').textContent = challenge.name;
+        document.getElementById('submission-title').textContent = `Ajouter des push-ups — ${challenge.name}`;
+        location.hash = 'defi';
+        loadEntries();
+      }
+
+      function renderAdminChallenges(items) {
+        const list = document.getElementById('admin-challenges');
+        list.replaceChildren();
+        if (items.length === 0) {
+          list.textContent = 'Aucun défi pour le moment.';
+          return;
+        }
+        items.forEach(challenge => {
+          const card = document.createElement('article');
+          card.className = 'admin-challenge';
+          const title = document.createElement('strong');
+          title.textContent = `${challenge.name} — ${challenge.total.toLocaleString('fr-FR')} push-ups${challenge.active ? '' : ' (archivé)'}`;
+          const actions = document.createElement('div');
+          actions.className = 'admin-challenge-actions';
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.textContent = 'Modifier';
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'secondary-button';
+          toggle.textContent = challenge.active ? 'Archiver' : 'Réactiver';
+          const editForm = document.createElement('form');
+          editForm.hidden = true;
+          const label = document.createElement('label');
+          label.textContent = 'Nom du défi';
+          const input = document.createElement('input');
+          input.name = 'name';
+          input.maxLength = 80;
+          input.required = true;
+          input.value = challenge.name;
+          label.append(input);
+          const save = document.createElement('button');
+          save.type = 'submit';
+          save.textContent = 'Enregistrer';
+          const cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.className = 'secondary-button';
+          cancel.textContent = 'Annuler';
+          editForm.append(label, save, cancel);
+          actions.append(edit, toggle);
+          card.append(title, actions, editForm);
+          list.append(card);
+
+          edit.addEventListener('click', () => { editForm.hidden = false; });
+          cancel.addEventListener('click', () => { editForm.hidden = true; });
+          editForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            await updateChallenge({ id: challenge.id, name: input.value.trim() });
+          });
+          toggle.addEventListener('click', async () => {
+            await updateChallenge({ id: challenge.id, active: !challenge.active });
+          });
+        });
+      }
+
+      async function loadAdminChallenges() {
+        const response = await fetch('/api/challenges?admin=1', { cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Impossible de charger les défis.');
+        renderAdminChallenges(result);
+      }
+
+      async function updateChallenge(changes) {
+        adminMessage.textContent = 'Enregistrement…';
+        try {
+          const response = await fetch('/api/challenges', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(changes)
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error);
+          await Promise.all([loadAdminChallenges(), loadChallenges()]);
+          if (selectedChallenge?.id === result.id) {
+            selectedChallenge = challenges.find(challenge => challenge.id === result.id) || null;
+            if (selectedChallenge) {
+              document.getElementById('challenge-title').textContent = selectedChallenge.name;
+              document.getElementById('submission-title').textContent = `Ajouter des push-ups — ${selectedChallenge.name}`;
+            } else {
+              location.hash = 'accueil';
+            }
+          }
+          adminMessage.textContent = 'Défi mis à jour.';
+        } catch (error) {
+          adminMessage.textContent = error.message || 'Impossible de modifier ce défi.';
+        }
+      }
+
+      async function openAdmin() {
+        adminUnlocked = true;
+        location.hash = 'admin';
+      }
+
+      async function showAdmin() {
+        adminLogin.hidden = true;
+        adminDashboard.hidden = true;
+        adminMessage.textContent = 'Vérification de la session…';
+        try {
+          const response = await fetch('/api/admin', { cache: 'no-store' });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error);
+          if (result.authenticated) {
+            adminLogin.hidden = true;
+            adminDashboard.hidden = false;
+            adminMessage.textContent = '';
+            await loadAdminChallenges();
+          } else {
+            adminLogin.hidden = false;
+            adminMessage.textContent = '';
+          }
+        } catch (error) {
+          adminLogin.hidden = false;
+          adminMessage.textContent = error.message || 'Impossible de vérifier la session.';
         }
       }
 
       function showView() {
-        const current = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'accueil';
+        let current = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'accueil';
+        if ((current === 'defi' || current === 'total' || current === 'ajouter') && !selectedChallenge) {
+          current = 'accueil';
+          location.hash = 'accueil';
+        }
+        if (current === 'admin' && !adminUnlocked) {
+          current = 'accueil';
+          location.hash = 'accueil';
+        }
         sections.forEach(section => { section.hidden = section.id !== current; });
         links.forEach(link => {
           if (link.dataset.view === current) link.setAttribute('aria-current', 'page');
           else link.removeAttribute('aria-current');
         });
+        if (current === 'admin') showAdmin();
       }
 
       form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (!form.reportValidity()) return;
+        if (!selectedChallenge || !form.reportValidity()) return;
         const submit = form.querySelector('button');
         submit.disabled = true;
         message.textContent = 'Enregistrement…';
@@ -190,6 +572,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              challengeId: selectedChallenge.id,
               name: form.elements.name.value,
               count: Number(form.elements.count.value)
             })
@@ -198,7 +581,7 @@
           if (!response.ok) throw new Error(result.error);
           form.elements.count.value = '';
           message.textContent = 'Tes push-ups ont été ajoutés !';
-          await loadEntries();
+          await Promise.all([loadEntries(), loadChallenges()]);
         } catch (error) {
           message.textContent = error.message || 'Impossible d’enregistrer. Réessaie plus tard.';
         } finally {
@@ -206,9 +589,69 @@
         }
       });
 
+      adminLogin.addEventListener('submit', async event => {
+        event.preventDefault();
+        adminMessage.textContent = 'Connexion…';
+        try {
+          const response = await fetch('/api/admin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: adminLogin.elements.password.value })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error);
+          adminLogin.reset();
+          await showAdmin();
+        } catch (error) {
+          adminMessage.textContent = error.message || 'Connexion impossible.';
+        }
+      });
+
+      document.getElementById('new-challenge').addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const submit = form.querySelector('button');
+        submit.disabled = true;
+        adminMessage.textContent = 'Création…';
+        try {
+          const response = await fetch('/api/challenges', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: form.elements.name.value.trim() })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error);
+          form.reset();
+          await Promise.all([loadAdminChallenges(), loadChallenges()]);
+          adminMessage.textContent = 'Le défi a été créé.';
+        } catch (error) {
+          adminMessage.textContent = error.message || 'Impossible de créer ce défi.';
+        } finally {
+          submit.disabled = false;
+        }
+      });
+
+      document.getElementById('admin-logout').addEventListener('click', async () => {
+        await fetch('/api/admin', { method: 'DELETE' });
+        adminDashboard.hidden = true;
+        adminLogin.hidden = false;
+        adminMessage.textContent = 'Tu es déconnecté.';
+      });
+
+      document.getElementById('admin-trigger').addEventListener('click', () => {
+        footerClicks += 1;
+        if (footerClicks >= 10) {
+          footerClicks = 0;
+          openAdmin();
+        }
+      });
+
       window.addEventListener('hashchange', showView);
       showView();
-      loadEntries();
+      loadChallenges().catch(error => {
+        document.getElementById('challenge-list-message').textContent =
+          error.message || 'Impossible de charger les défis.';
+      });
     </script>
   </body>
 </html>

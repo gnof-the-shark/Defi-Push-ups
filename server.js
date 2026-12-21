@@ -3,9 +3,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const port = Number(process.env.PORT) || 3000;
-const dataDirectory = path.join(__dirname, 'data');
-const dataFile = path.join(dataDirectory, 'pushups.json');
 const page = path.join(__dirname, 'public', 'index.html');
+const apiHandlers = {
+  '/api/admin': require('./api/admin'),
+  '/api/challenges': require('./api/challenges'),
+  '/api/pushups': require('./api/pushups')
+};
 
 function sendJson(response, status, value) {
   response.writeHead(status, {
@@ -16,77 +19,46 @@ function sendJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-function readEntries() {
+async function handleApi(request, response, url, handler) {
   try {
-    const entries = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
-    if (!Array.isArray(entries)) throw new Error('Invalid push-up data');
-    return entries;
-  } catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  }
-}
+    if (request.method === 'POST' || request.method === 'PATCH') {
+      let body = '';
+      for await (const chunk of request) {
+        body += chunk;
+        if (body.length > 16_384) {
+          sendJson(response, 413, { error: 'La demande est trop volumineuse.' });
+          return;
+        }
+      }
+      try {
+        request.body = body ? JSON.parse(body) : {};
+      } catch {
+        sendJson(response, 400, { error: 'La demande est invalide.' });
+        return;
+      }
+    }
 
-function saveEntries(entries) {
-  fs.mkdirSync(dataDirectory, { recursive: true });
-  const temporaryFile = `${dataFile}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryFile, JSON.stringify(entries));
-  fs.renameSync(temporaryFile, dataFile);
+    request.query = Object.fromEntries(url.searchParams);
+    response.status = status => {
+      response.statusCode = status;
+      return response;
+    };
+    response.json = value => {
+      if (!response.hasHeader('Content-Type')) {
+        response.setHeader('Content-Type', 'application/json; charset=utf-8');
+      }
+      response.end(JSON.stringify(value));
+    };
+    await handler(request, response);
+  } catch {
+    if (!response.writableEnded) sendJson(response, 500, { error: 'Une erreur est survenue.' });
+  }
 }
 
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost');
-
-  if (url.pathname === '/api/pushups' && request.method === 'GET') {
-    try {
-      sendJson(response, 200, readEntries());
-    } catch {
-      sendJson(response, 500, { error: 'Impossible de lire les inscriptions.' });
-    }
-    return;
-  }
-
-  if (url.pathname === '/api/pushups' && request.method === 'POST') {
-    let body = '';
-    request.setEncoding('utf8');
-    request.on('data', chunk => {
-      body += chunk;
-      if (body.length > 16_384) {
-        sendJson(response, 413, { error: 'La demande est trop volumineuse.' });
-        request.destroy();
-      }
-    });
-    request.on('end', () => {
-      if (response.writableEnded) return;
-      let submission;
-      try {
-        submission = JSON.parse(body);
-      } catch {
-        sendJson(response, 400, { error: 'La demande est invalide.' });
-        return;
-      }
-
-      if (!submission || typeof submission !== 'object' || Array.isArray(submission)) {
-        sendJson(response, 400, { error: 'La demande est invalide.' });
-        return;
-      }
-
-      const name = typeof submission.name === 'string' ? submission.name.trim() : '';
-      const count = submission.count;
-      if (!name || name.length > 80 || !Number.isSafeInteger(count) || count < 1) {
-        sendJson(response, 400, { error: 'Indiquez un nom et un nombre valide de push-ups.' });
-        return;
-      }
-
-      try {
-        const entries = readEntries();
-        entries.push({ name, count });
-        saveEntries(entries);
-        sendJson(response, 201, { name, count });
-      } catch {
-        sendJson(response, 500, { error: 'Impossible d’enregistrer cette inscription.' });
-      }
-    });
+  if (apiHandlers[url.pathname]) {
+    handleApi(request, response, url, apiHandlers[url.pathname]);
     return;
   }
 

@@ -34,9 +34,31 @@ module.exports = async function handler(request, response) {
     }
 
     if (request.method === 'PATCH') {
-      const { name, count } = request.body || {};
-      if (typeof name !== 'string' || !name.trim() || name.trim().length > 80 ||
-        !Number.isSafeInteger(count) || count < 0) {
+      const { name, count, eliminated } = request.body || {};
+      if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) {
+        sendJson(response, 400, { error: 'Indiquez un nom valide.' });
+        return;
+      }
+
+      if (eliminated !== undefined) {
+        if (typeof eliminated !== 'boolean') {
+          sendJson(response, 400, { error: 'Le statut d’élimination est invalide.' });
+          return;
+        }
+        const updated = await store.setPersonEliminated(challengeId, name.trim(), eliminated);
+        if (!updated) {
+          sendJson(response, 404, { error: 'Cette personne est introuvable dans le défi.' });
+          return;
+        }
+        if (updated.alreadyEliminated) {
+          sendJson(response, 409, { error: 'Cette personne est déjà éliminée.' });
+          return;
+        }
+        sendJson(response, 200, updated);
+        return;
+      }
+
+      if (!Number.isSafeInteger(count) || count < 0) {
         sendJson(response, 400, { error: 'Indiquez un nom et un total valide.' });
         return;
       }

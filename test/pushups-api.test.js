@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const store = require('../lib/store');
+const auth = require('../lib/admin-auth');
 const handler = require('../api/pushups');
 
 function responseStub() {
@@ -82,5 +83,51 @@ test('ambiguous first names require a choice before adding push-ups', async () =
     store.findChallenge = originalFindChallenge;
     store.getPeople = originalGetPeople;
     store.addEntry = originalAddEntry;
+  }
+});
+
+test('admins can eliminate a person once and remove the elimination', async () => {
+  const originalIsAuthenticated = auth.isAuthenticated;
+  const originalFindChallenge = store.findChallenge;
+  const originalSetPersonEliminated = store.setPersonEliminated;
+  let eliminated = false;
+  auth.isAuthenticated = () => true;
+  store.findChallenge = async () => ({ id: 'active', active: true, endsAt: null });
+  store.setPersonEliminated = async (_challengeId, name, value) => {
+    if (value && eliminated) return { name, eliminated: true, alreadyEliminated: true };
+    eliminated = value;
+    return { name, eliminated, alreadyEliminated: false };
+  };
+
+  try {
+    const eliminateResponse = responseStub();
+    await handler({
+      method: 'PATCH',
+      headers: {},
+      body: { challengeId: 'active', name: 'Sam', eliminated: true }
+    }, eliminateResponse);
+    assert.equal(eliminateResponse.statusCode, 200);
+    assert.equal(eliminateResponse.body.eliminated, true);
+
+    const duplicateResponse = responseStub();
+    await handler({
+      method: 'PATCH',
+      headers: {},
+      body: { challengeId: 'active', name: 'Sam', eliminated: true }
+    }, duplicateResponse);
+    assert.equal(duplicateResponse.statusCode, 409);
+
+    const restoreResponse = responseStub();
+    await handler({
+      method: 'PATCH',
+      headers: {},
+      body: { challengeId: 'active', name: 'Sam', eliminated: false }
+    }, restoreResponse);
+    assert.equal(restoreResponse.statusCode, 200);
+    assert.equal(restoreResponse.body.eliminated, false);
+  } finally {
+    auth.isAuthenticated = originalIsAuthenticated;
+    store.findChallenge = originalFindChallenge;
+    store.setPersonEliminated = originalSetPersonEliminated;
   }
 });

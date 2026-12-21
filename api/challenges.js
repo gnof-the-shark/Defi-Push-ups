@@ -47,7 +47,8 @@ async function withTotals(challenges) {
     return {
       ...challenge,
       total: entries.reduce((sum, entry) => sum + entry.count, 0),
-      dailyMinimumStatus: rules.dailyMinimumStatus(challenge, entries)
+      dailyMinimumStatus: rules.dailyMinimumStatus(challenge, entries),
+      dailyRuleStatus: rules.dailyRuleStatus(challenge, entries)
     };
   }));
 }
@@ -80,6 +81,8 @@ module.exports = async function handler(request, response) {
         competitionMode: body.competitionMode,
         goalType: body.goalType,
         targetValue: body.targetValue,
+        dailyOperation: body.dailyOperation,
+        dailyOperand: body.dailyOperand,
         endsAt: body.endsAt === '' ? null : body.endsAt
       });
       const unit = body.unit === undefined ? 'push-ups' : body.unit;
@@ -110,12 +113,19 @@ module.exports = async function handler(request, response) {
       const existing = typeof id === 'string' ? await store.findChallenge(id) : null;
       const settings = existing && (
         body.competitionMode !== undefined || body.goalType !== undefined ||
-        body.targetValue !== undefined || body.endsAt !== undefined
+        body.targetValue !== undefined || body.dailyOperation !== undefined ||
+        body.dailyOperand !== undefined || body.endsAt !== undefined
       ) ? rules.normalizeSettings({
         competitionMode: body.competitionMode ?? existing.competitionMode,
         goalType: body.goalType ?? existing.goalType,
+        dailyOperation: body.dailyOperation === undefined
+          ? ((body.goalType ?? existing.goalType) === existing.goalType ? existing.dailyOperation : null)
+          : body.dailyOperation,
+        dailyOperand: body.dailyOperand === undefined
+          ? ((body.goalType ?? existing.goalType) === existing.goalType ? existing.dailyOperand : null)
+          : body.dailyOperand,
         targetValue: body.targetValue === undefined
-          ? (body.goalType === 'maximum' ? null : existing.targetValue)
+          ? ((body.goalType ?? existing.goalType) === 'maximum' ? null : existing.targetValue)
           : body.targetValue,
         endsAt: body.endsAt === undefined ? existing.endsAt : body.endsAt === '' ? null : body.endsAt
       }) : null;
@@ -125,7 +135,8 @@ module.exports = async function handler(request, response) {
         (milestones !== undefined && !normalizeMilestones(milestones)) ||
         (description !== undefined && !isValidDescription(description)) ||
         ((body.competitionMode !== undefined || body.goalType !== undefined ||
-          body.targetValue !== undefined || body.endsAt !== undefined) && !settings) ||
+          body.targetValue !== undefined || body.dailyOperation !== undefined ||
+          body.dailyOperand !== undefined || body.endsAt !== undefined) && !settings) ||
         (photoUrl !== undefined && !isValidPhotoUrl(photoUrl))) {
         sendJson(response, 400, { error: 'Les modifications du défi sont invalides.' });
         return;

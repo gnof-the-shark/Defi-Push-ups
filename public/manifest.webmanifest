@@ -1,0 +1,18 @@
+{
+  "name": "Défi Push-ups",
+  "short_name": "Défi",
+  "description": "Suivi collectif des défis de push-ups.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f4ef",
+  "theme_color": "#236b4c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

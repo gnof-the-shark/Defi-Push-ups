@@ -4,6 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f5f4ef">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <title>Défi White</title>
     <style>
       :root {
@@ -163,6 +165,14 @@
       .admin-challenge form[hidden], #admin-dashboard[hidden] { display: none; }
       .secondary-button { color: #20231f; background: #e8ebe6; }
       footer { padding: 1.5rem; text-align: center; }
+      #confetti-canvas {
+        position: fixed;
+        z-index: 100;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
       #admin-trigger {
         padding: .25rem;
         color: #656a64;
@@ -436,6 +446,17 @@
           </label>
           <button type="submit">Enregistrer</button>
         </form>
+        <form id="reminder-settings">
+          <h3>Rappel quotidien</h3>
+          <label for="reminder-name">Ton nom
+            <input id="reminder-name" name="reminderName" maxlength="80" autocomplete="name" required>
+          </label>
+          <label for="reminder-time">À quelle heure dois-tu avoir fini ?
+            <input id="reminder-time" name="reminderTime" type="time" required>
+          </label>
+          <button type="submit">Activer la notification</button>
+        </form>
+        <p id="reminder-status" role="status" aria-live="polite"></p>
         <fieldset id="person-choices" hidden>
           <legend>Plusieurs personnes correspondent. Pour qui veux-tu ajouter ces push-ups ?</legend>
           <div id="person-choice-list"></div>
@@ -514,6 +535,7 @@
     <footer>
       <button id="admin-trigger" type="button" aria-label="Accès administrateur">© Défi White</button>
     </footer>
+    <canvas id="confetti-canvas" aria-hidden="true"></canvas>
 
     <script>
       const views = ['accueil', 'defi', 'total', 'ajouter', 'admin'];
@@ -535,10 +557,205 @@
       let adminUnlocked = false;
       let footerClicks = 0;
       let countdownTimer;
+      let reminderTimer = null;
+      let adminNotificationTimer = null;
+      let knownLargeEntries = new Set();
 
       function normalizedName(name) {
         return name.normalize('NFD').replace(/\p{Diacritic}/gu, '')
           .trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr-FR');
+      }
+
+      function personCount(items, name) {
+        const key = normalizedName(name);
+        return items
+          .filter(entry => normalizedName(entry.name) === key)
+          .reduce((sum, entry) => sum + entry.count, 0);
+      }
+
+      const reminderStorageKey = 'defi-push-ups-reminder';
+
+      function getReminderConfig() {
+        try {
+          return JSON.parse(localStorage.getItem(reminderStorageKey) || 'null');
+        } catch {
+          return null;
+        }
+      }
+
+      function saveReminderConfig(config) {
+        localStorage.setItem(reminderStorageKey, JSON.stringify(config));
+        if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+          navigator.serviceWorker.controller.postMessage({
+            type: 'REMINDER_CONFIG',
+            config
+          });
+        }
+      }
+
+      function reminderStatusText(config) {
+        const status = document.getElementById('reminder-status');
+        if (!config) {
+          status.textContent = 'Aucun rappel configuré.';
+          return;
+        }
+        status.textContent = `Rappel configuré pour ${config.name} à ${config.time}.`;
+      }
+
+      function isReminderMinimumReached(challenge, items, name) {
+        if (!challenge || !['daily-minimum', 'daily-rule'].includes(challenge.goalType)) {
+          return true;
+        }
+        if (challenge.competitionMode === 'free-for-all') {
+          const required = requiredDailyTotal(challenge);
+          return required !== null && personCount(items, name) >= required;
+        }
+        const status = challenge.goalType === 'daily-rule'
+          ? challenge.dailyRuleStatus
+          : challenge.dailyMinimumStatus;
+        return Boolean(status && status.remaining === 0);
+      }
+
+      function nextReminderTime(time) {
+        const [hours, minutes] = time.split(':').map(Number);
+        const next = new Date();
+        next.setSeconds(0, 0);
+        next.setHours(hours, minutes, 0, 0);
+        if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+        return next;
+      }
+
+      async function checkReminder() {
+        const config = getReminderConfig();
+        if (!config || Notification.permission !== 'granted') return;
+
+        try {
+          const challengesResponse = await fetch('/api/challenges', { cache: 'no-store' });
+          const challenges = await challengesResponse.json();
+          if (!challengesResponse.ok) return;
+          const challenge = challenges.find(item => item.id === config.challengeId) ||
+            (challenges.length === 1 ? challenges[0] : null);
+          if (!challenge) return;
+
+          const peopleResponse = await fetch(
+            `/api/pushups?challengeId=${encodeURIComponent(challenge.id)}`,
+            { cache: 'no-store' }
+          );
+          const people = await peopleResponse.json();
+          if (!peopleResponse.ok) return;
+
+          if (isReminderMinimumReached(challenge, people, config.name)) return;
+          const unit = challenge.unit || defaultUnit;
+          const required = requiredDailyTotal(challenge);
+          const detail = required === null
+            ? `Ton minimum quotidien n’est pas atteint.`
+            : `Il te reste ${challenge.goalType === 'daily-rule'
+              ? Math.max(0, (challenge.dailyRuleStatus?.remaining || 0))
+              : Math.max(0, (challenge.dailyMinimumStatus?.remaining || 0))} ${unit} pour atteindre le minimum.`;
+          const registration = await navigator.serviceWorker.ready;
+          await registration.showNotification('Rappel push-ups', {
+            body: `${config.name}, il est ${config.time} : ${detail}`,
+            icon: '/icon.svg',
+            badge: '/icon.svg',
+            tag: `daily-reminder-${challenge.id}-${new Date().toISOString().slice(0, 10)}`,
+            renotify: true
+          });
+        } catch {
+          // The reminder will be retried on the next page load or periodic sync.
+        }
+      }
+
+      function scheduleReminder() {
+        const config = getReminderConfig();
+        reminderStatusText(config);
+        if (reminderTimer) clearTimeout(reminderTimer);
+        if (!config || Notification.permission !== 'granted') return;
+
+        const next = nextReminderTime(config.time);
+        const delay = Math.max(0, next.getTime() - Date.now());
+        reminderTimer = setTimeout(async () => {
+          await checkReminder();
+          scheduleReminder();
+        }, delay);
+      }
+
+      function crossedMilestone(before, after, milestones) {
+        return milestones.some(goal => before < goal && after >= goal);
+      }
+
+      function isDailyMinimumReached(challenge, items, name) {
+        if (!challenge || !['daily-minimum', 'daily-rule'].includes(challenge.goalType)) {
+          return false;
+        }
+        if (challenge.competitionMode === 'free-for-all') {
+          const required = requiredDailyTotal(challenge);
+          return required !== null && personCount(items, name) >= required;
+        }
+        const status = challenge.goalType === 'daily-rule'
+          ? challenge.dailyRuleStatus
+          : challenge.dailyMinimumStatus;
+        return Boolean(status && status.remaining === 0);
+      }
+
+      function launchConfetti() {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const canvas = document.getElementById('confetti-canvas');
+        const context = canvas.getContext('2d');
+        const ratio = Math.max(1, window.devicePixelRatio || 1);
+        canvas.width = Math.floor(window.innerWidth * ratio);
+        canvas.height = Math.floor(window.innerHeight * ratio);
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+        const colors = ['#236b4c', '#dfaa43', '#e76f51', '#69b578', '#74a4bc', '#f4d35e'];
+        const originX = window.innerWidth / 2;
+        const originY = Math.min(window.innerHeight * 0.35, 260);
+        const particles = Array.from({ length: 160 }, () => {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 5 + Math.random() * 8;
+          return {
+            x: originX,
+            y: originY,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 7,
+            gravity: 0.18 + Math.random() * 0.08,
+            rotation: Math.random() * Math.PI,
+            rotationSpeed: (Math.random() - 0.5) * 0.25,
+            width: 6 + Math.random() * 7,
+            height: 4 + Math.random() * 5,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            opacity: 1
+          };
+        });
+
+        let frame;
+        function draw() {
+          context.clearRect(0, 0, window.innerWidth, window.innerHeight);
+          particles.forEach(particle => {
+            particle.x += particle.vx;
+            particle.y += particle.vy;
+            particle.vy += particle.gravity;
+            particle.vx *= 0.992;
+            particle.rotation += particle.rotationSpeed;
+            if (particle.y > window.innerHeight - 20) particle.opacity *= 0.92;
+
+            context.save();
+            context.globalAlpha = particle.opacity;
+            context.translate(particle.x, particle.y);
+            context.rotate(particle.rotation);
+            context.fillStyle = particle.color;
+            context.fillRect(-particle.width / 2, -particle.height / 2, particle.width, particle.height);
+            context.restore();
+          });
+
+          if (particles.some(particle => particle.opacity > 0.05 &&
+            particle.y < window.innerHeight + 40)) {
+            frame = requestAnimationFrame(draw);
+          } else {
+            context.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            cancelAnimationFrame(frame);
+          }
+        }
+        draw();
       }
 
       function setChallengeDetails(challenge) {
@@ -1262,6 +1479,76 @@
         }
       }
 
+      function entrySignature(entry) {
+        return `${entry.name}|${entry.count}|${entry.createdAt || ''}`;
+      }
+
+      async function pollAdminLargeEntries() {
+        if (!adminUnlocked || Notification.permission !== 'granted') return;
+        try {
+          const challengesResponse = await fetch('/api/challenges?admin=1', { cache: 'no-store' });
+          const challengeList = await challengesResponse.json();
+          if (!challengesResponse.ok) return;
+
+          for (const challenge of challengeList) {
+            const entriesResponse = await fetch(
+              `/api/pushups?challengeId=${encodeURIComponent(challenge.id)}&admin=1&entries=1`,
+              { cache: 'no-store' }
+            );
+            const entries = await entriesResponse.json();
+            if (!entriesResponse.ok) continue;
+
+            entries.forEach(entry => {
+              if (!Number.isSafeInteger(entry.count) || entry.count <= 100) return;
+              const signature = entrySignature(entry);
+              if (knownLargeEntries.has(signature)) return;
+              knownLargeEntries.add(signature);
+              const unit = challenge.unit || defaultUnit;
+              navigator.serviceWorker.ready.then(registration => {
+                registration.showNotification('Ajout important au défi', {
+                  body: `${entry.name} vient d’ajouter ${entry.count.toLocaleString('fr-FR')} ${unit}.`,
+                  icon: '/icon.svg',
+                  badge: '/icon.svg',
+                  tag: `large-entry-${signature}`,
+                  renotify: true
+                });
+              });
+            });
+          }
+        } catch {
+          // The next polling cycle will retry.
+        }
+      }
+
+      async function startAdminNotifications(requestPermission = false) {
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+        if (requestPermission && Notification.permission === 'default') {
+          await Notification.requestPermission();
+        }
+        if (Notification.permission !== 'granted') return;
+
+        if (!knownLargeEntries.size) {
+          try {
+            const challengesResponse = await fetch('/api/challenges?admin=1', { cache: 'no-store' });
+            const challengeList = await challengesResponse.json();
+            if (challengesResponse.ok) {
+              for (const challenge of challengeList) {
+                const entriesResponse = await fetch(
+                  `/api/pushups?challengeId=${encodeURIComponent(challenge.id)}&admin=1&entries=1`,
+                  { cache: 'no-store' }
+                );
+                const entries = await entriesResponse.json();
+                if (entriesResponse.ok) entries.forEach(entry => knownLargeEntries.add(entrySignature(entry)));
+              }
+            }
+          } catch {}
+        }
+
+        if (adminNotificationTimer) clearInterval(adminNotificationTimer);
+        adminNotificationTimer = setInterval(pollAdminLargeEntries, 15000);
+        await pollAdminLargeEntries();
+      }
+
       async function openAdmin() {
         adminUnlocked = true;
         location.hash = 'admin';
@@ -1280,6 +1567,7 @@
             adminDashboard.hidden = false;
             adminMessage.textContent = '';
             await loadAdminChallenges();
+            await startAdminNotifications(false);
           } else {
             adminLogin.hidden = false;
             adminMessage.textContent = '';
@@ -1319,6 +1607,12 @@
         personChoices.hidden = true;
         personChoiceList.replaceChildren();
         message.textContent = 'Enregistrement…';
+        const beforeTotal = entries.reduce((sum, entry) => sum + entry.count, 0);
+        const beforePersonCount = personCount(entries, name);
+        const beforeMilestoneCount = selectedChallenge?.competitionMode === 'free-for-all'
+          ? beforePersonCount
+          : beforeTotal;
+        const beforeDailyReached = isDailyMinimumReached(selectedChallenge, entries, name);
         try {
           const response = await fetch('/api/pushups', {
             method: 'POST',
@@ -1350,6 +1644,19 @@
           form.elements.count.value = '';
           message.textContent = 'Ton ajout a été enregistré !';
           await Promise.all([loadEntries(), loadChallenges()]);
+          const afterTotal = entries.reduce((sum, entry) => sum + entry.count, 0);
+          const afterPersonCount = personCount(entries, result.name || name);
+          const afterMilestoneCount = selectedChallenge?.competitionMode === 'free-for-all'
+            ? afterPersonCount
+            : afterTotal;
+          const milestoneReached = crossedMilestone(
+            beforeMilestoneCount,
+            afterMilestoneCount,
+            selectedChallenge?.milestones || defaultMilestones
+          );
+          const dailyReached = !beforeDailyReached &&
+            isDailyMinimumReached(selectedChallenge, entries, result.name || name);
+          if (dailyReached || milestoneReached) launchConfetti();
         } catch (error) {
           message.textContent = error.message || 'Impossible d’enregistrer. Réessaie plus tard.';
         } finally {
@@ -1361,6 +1668,45 @@
         event.preventDefault();
         if (!selectedChallenge || !form.reportValidity()) return;
         submitEntry(form.elements.name.value, form.querySelector('button'));
+      });
+
+      document.getElementById('reminder-settings').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!selectedChallenge) return;
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+          document.getElementById('reminder-status').textContent =
+            'Les notifications ne sont pas disponibles dans ce navigateur.';
+          return;
+        }
+
+        const formElement = event.currentTarget;
+        if (!formElement.reportValidity()) return;
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          document.getElementById('reminder-status').textContent =
+            'Autorisation de notification refusée.';
+          return;
+        }
+
+        const config = {
+          challengeId: selectedChallenge.id,
+          name: formElement.elements.reminderName.value.trim(),
+          time: formElement.elements.reminderTime.value
+        };
+        saveReminderConfig(config);
+        reminderStatusText(config);
+        scheduleReminder();
+
+        const registration = await navigator.serviceWorker.ready;
+        if ('periodicSync' in registration) {
+          try {
+            await registration.periodicSync.register('daily-push-ups-reminder', {
+              minInterval: 12 * 60 * 60 * 1000
+            });
+          } catch {
+            // The in-page timer remains available in browsers without periodic sync.
+          }
+        }
       });
 
       adminLogin.addEventListener('submit', async event => {
@@ -1376,6 +1722,7 @@
           if (!response.ok) throw new Error(result.error);
           adminLogin.reset();
           await showAdmin();
+          await startAdminNotifications(true);
         } catch (error) {
           adminMessage.textContent = error.message || 'Connexion impossible.';
         }
@@ -1453,6 +1800,21 @@
 
       window.addEventListener('hashchange', showView);
       showView();
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').then(async () => {
+          const savedReminder = getReminderConfig();
+          if (savedReminder) {
+            document.getElementById('reminder-name').value = savedReminder.name;
+            document.getElementById('reminder-time').value = savedReminder.time;
+            saveReminderConfig(savedReminder);
+          }
+          scheduleReminder();
+        }).catch(() => {
+          reminderStatusText(getReminderConfig());
+        });
+      } else {
+        reminderStatusText(getReminderConfig());
+      }
       loadChallenges().catch(error => {
         document.getElementById('challenge-list-message').textContent =
           error.message || 'Impossible de charger les défis.';

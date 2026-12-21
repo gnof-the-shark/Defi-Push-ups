@@ -73,6 +73,22 @@ const server = http.createServer((request, response) => {
     return;
   }
 
+  const publicFiles = {
+    '/manifest.webmanifest': ['application/manifest+json', 'public/manifest.webmanifest'],
+    '/sw.js': ['text/javascript; charset=utf-8', 'public/sw.js'],
+    '/icon.svg': ['image/svg+xml', 'public/icon.svg']
+  };
+  if (request.method === 'GET' && publicFiles[url.pathname]) {
+    const [contentType, relativePath] = publicFiles[url.pathname];
+    response.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': url.pathname === '/sw.js' ? 'no-cache' : 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    fs.createReadStream(path.join(__dirname, relativePath)).pipe(response);
+    return;
+  }
+
   const uploadedImage = url.pathname.match(/^\/uploads\/([a-f0-9-]{36}\.(?:jpg|png|webp))$/);
   if (request.method === 'GET' && uploadedImage) {
     const file = path.join(__dirname, 'data', 'challenge-images', uploadedImage[1]);

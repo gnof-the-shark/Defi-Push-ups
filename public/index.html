@@ -161,6 +161,8 @@
       .admin-challenge-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
       .admin-people { border-top: 1px solid #e4e3dc; padding-top: .75rem; }
       .admin-person-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-top: .75rem; }
+      .admin-person-entry { display: flex; align-items: end; gap: .5rem; }
+      .admin-person-entry .admin-person-form { flex: 1; }
       .admin-photo-preview { max-width: 16rem; }
       .admin-challenge form[hidden], #admin-dashboard[hidden] { display: none; }
       .secondary-button { color: #20231f; background: #e8ebe6; }
@@ -559,7 +561,10 @@
       let countdownTimer;
       let reminderTimer = null;
       let adminNotificationTimer = null;
+      let adminMissedMinimumTimer = null;
       let knownLargeEntries = new Set();
+      const adminBaselineChallenges = new Set();
+      const adminNotificationStorageKey = 'defi-push-ups-admin-notifications';
 
       function normalizedName(name) {
         return name.normalize('NFD').replace(/\p{Diacritic}/gu, '')
@@ -1024,11 +1029,15 @@
         renderGoalStatus();
 
         const people = new Map();
-        entries.forEach(({ name, count }) => {
+        entries.forEach(({ name, count, eliminated }) => {
           const key = normalizedName(name);
           const person = people.get(key);
-          if (person) person.count += count;
-          else people.set(key, { name: name.trim(), count });
+          if (person) {
+            person.count += count;
+            person.eliminated = person.eliminated || Boolean(eliminated);
+          } else {
+            people.set(key, { name: name.trim(), count, eliminated: Boolean(eliminated) });
+          }
         });
         const body = document.getElementById('people');
         body.replaceChildren();
@@ -1038,7 +1047,7 @@
             const row = document.createElement('tr');
             const name = document.createElement('td');
             const count = document.createElement('td');
-            name.textContent = person.name;
+            name.textContent = person.eliminated ? `${person.name} (éliminé)` : person.name;
             count.textContent = person.count.toLocaleString('fr-FR');
             row.append(name, count);
             if (selectedChallenge?.competitionMode === 'free-for-all' &&
@@ -1288,10 +1297,20 @@
           cancel.type = 'button';
           cancel.className = 'secondary-button';
           cancel.textContent = 'Annuler';
+          const adminNotification = document.createElement('button');
+          adminNotification.type = 'button';
+          adminNotification.className = 'secondary-button';
+          adminNotification.dataset.challengeId = challenge.id;
+          adminNotification.textContent = getAdminNotificationChallengeIds().includes(challenge.id)
+            ? 'Ne plus notifier l’admin sur cet appareil'
+            : 'Notifier l’admin sur cet appareil';
+          adminNotification.addEventListener('click', () =>
+            toggleAdminNotificationsForChallenge(challenge, adminNotification)
+          );
           editForm.append(
             label, unitLabel, modeLabel, goalLabel, targetLabel, operationLabel, operandLabel, endLabel,
             milestonesLabel, descriptionLabel,
-            photoLabel, photoPreview, removePhotoLabel, save, cancel
+            photoLabel, photoPreview, removePhotoLabel, adminNotification, save, cancel
           );
           configureTargetInput(
             goalInput, targetLabel, targetInput, operationLabel, operationInput, operandLabel, operandInput
@@ -1300,7 +1319,12 @@
           card.append(title, actions, editForm, peopleDetails);
           list.append(card);
 
-          edit.addEventListener('click', () => { editForm.hidden = false; });
+          edit.addEventListener('click', () => {
+            editForm.hidden = false;
+            adminNotification.textContent = getAdminNotificationChallengeIds().includes(challenge.id)
+              ? 'Ne plus notifier l’admin sur cet appareil'
+              : 'Notifier l’admin sur cet appareil';
+          });
           cancel.addEventListener('click', () => { editForm.hidden = true; });
           editForm.addEventListener('submit', async event => {
             event.preventDefault();
@@ -1388,11 +1412,15 @@
           if (!response.ok) throw new Error(result.error || 'Impossible de charger les totaux.');
 
           const people = new Map();
-          result.forEach(({ name, count }) => {
+          result.forEach(({ name, count, eliminated }) => {
             const key = normalizedName(name);
             const person = people.get(key);
-            if (person) person.count += count;
-            else people.set(key, { name: name.trim(), count });
+            if (person) {
+              person.count += count;
+              person.eliminated = person.eliminated || Boolean(eliminated);
+            } else {
+              people.set(key, { name: name.trim(), count, eliminated: Boolean(eliminated) });
+            }
           });
           container.replaceChildren();
           if (people.size === 0) {
@@ -1403,10 +1431,12 @@
           [...people.values()]
             .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
             .forEach(person => {
+              const personEntry = document.createElement('div');
+              personEntry.className = 'admin-person-entry';
               const personForm = document.createElement('form');
               personForm.className = 'admin-person-form';
               const label = document.createElement('label');
-              label.textContent = `${person.name} — ${challenge.unit || defaultUnit}`;
+              label.textContent = `${person.name}${person.eliminated ? ' (éliminé)' : ''} — ${challenge.unit || defaultUnit}`;
               const input = document.createElement('input');
               input.type = 'number';
               input.min = '0';
@@ -1444,7 +1474,40 @@
                   save.disabled = false;
                 }
               });
-              container.append(personForm);
+
+              const eliminationButton = document.createElement('button');
+              eliminationButton.type = 'button';
+              eliminationButton.className = 'secondary-button';
+              eliminationButton.textContent = person.eliminated
+                ? 'Retirer l’élimination'
+                : 'Éliminer';
+              eliminationButton.addEventListener('click', async () => {
+                eliminationButton.disabled = true;
+                try {
+                  const updateResponse = await fetch('/api/pushups', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      challengeId: challenge.id,
+                      name: person.name,
+                      eliminated: !person.eliminated
+                    })
+                  });
+                  const updateResult = await updateResponse.json();
+                  if (!updateResponse.ok) throw new Error(updateResult.error || 'Impossible de modifier l’élimination.');
+                  await Promise.all([loadAdminChallenges(), loadChallenges()]);
+                  if (selectedChallenge?.id === challenge.id && challenge.active) await loadEntries();
+                  await loadAdminPeople(challenge, container);
+                  adminMessage.textContent = person.eliminated
+                    ? 'Élimination retirée.'
+                    : `${person.name} est éliminé.`;
+                } catch (error) {
+                  adminMessage.textContent = error.message || 'Impossible de modifier l’élimination.';
+                  eliminationButton.disabled = false;
+                }
+              });
+              personEntry.append(personForm, eliminationButton);
+              container.append(personEntry);
             });
         } catch (error) {
           container.textContent = error.message || 'Impossible de charger les totaux.';
@@ -1483,14 +1546,62 @@
         return `${entry.name}|${entry.count}|${entry.createdAt || ''}`;
       }
 
+      function getAdminNotificationChallengeIds() {
+        try {
+          const value = JSON.parse(localStorage.getItem(adminNotificationStorageKey) || '[]');
+          return Array.isArray(value) ? value.filter(id => typeof id === 'string') : [];
+        } catch {
+          return [];
+        }
+      }
+
+      async function toggleAdminNotificationsForChallenge(challenge, button) {
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+          adminMessage.textContent = 'Les notifications ne sont pas disponibles sur cet appareil.';
+          return;
+        }
+
+        const ids = getAdminNotificationChallengeIds();
+        const enabled = ids.includes(challenge.id);
+        if (!enabled && Notification.permission === 'default') {
+          const permission = await Notification.requestPermission();
+          if (permission !== 'granted') {
+            adminMessage.textContent = 'Autorisation de notification refusée.';
+            return;
+          }
+        } else if (!enabled && Notification.permission !== 'granted') {
+          adminMessage.textContent = 'Autorise les notifications dans les réglages de cet appareil.';
+          return;
+        }
+
+        const updatedIds = enabled
+          ? ids.filter(id => id !== challenge.id)
+          : [...ids, challenge.id];
+        localStorage.setItem(adminNotificationStorageKey, JSON.stringify(updatedIds));
+        const registration = await navigator.serviceWorker.ready;
+        registration.active?.postMessage({
+          type: 'ADMIN_NOTIFICATION_CONFIG',
+          challengeIds: updatedIds
+        });
+        button.textContent = enabled
+          ? 'Notifier l’admin sur cet appareil'
+          : 'Ne plus notifier l’admin sur cet appareil';
+        await startAdminNotifications();
+        adminMessage.textContent = enabled
+          ? `Notifications désactivées pour ${challenge.name} sur cet appareil.`
+          : `Notifications activées pour ${challenge.name} sur cet appareil.`;
+      }
+
       async function pollAdminLargeEntries() {
         if (!adminUnlocked || Notification.permission !== 'granted') return;
+        const enabledChallengeIds = new Set(getAdminNotificationChallengeIds());
+        if (!enabledChallengeIds.size) return;
         try {
           const challengesResponse = await fetch('/api/challenges?admin=1', { cache: 'no-store' });
           const challengeList = await challengesResponse.json();
           if (!challengesResponse.ok) return;
 
-          for (const challenge of challengeList) {
+          for (const challenge of challengeList.filter(item => enabledChallengeIds.has(item.id))) {
             const entriesResponse = await fetch(
               `/api/pushups?challengeId=${encodeURIComponent(challenge.id)}&admin=1&entries=1`,
               { cache: 'no-store' }
@@ -1500,7 +1611,7 @@
 
             entries.forEach(entry => {
               if (!Number.isSafeInteger(entry.count) || entry.count <= 100) return;
-              const signature = entrySignature(entry);
+              const signature = `${challenge.id}|${entrySignature(entry)}`;
               if (knownLargeEntries.has(signature)) return;
               knownLargeEntries.add(signature);
               const unit = challenge.unit || defaultUnit;
@@ -1520,33 +1631,81 @@
         }
       }
 
-      async function startAdminNotifications(requestPermission = false) {
-        if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
-        if (requestPermission && Notification.permission === 'default') {
-          await Notification.requestPermission();
+      async function seedAdminLargeEntryBaseline(challengeList) {
+        const enabledChallengeIds = new Set(getAdminNotificationChallengeIds());
+        for (const challenge of challengeList.filter(item =>
+          enabledChallengeIds.has(item.id) && !adminBaselineChallenges.has(item.id))) {
+          const response = await fetch(
+            `/api/pushups?challengeId=${encodeURIComponent(challenge.id)}&admin=1&entries=1`,
+            { cache: 'no-store' }
+          );
+          const entries = await response.json();
+          if (!response.ok) continue;
+          entries.forEach(entry => {
+            if (Number.isSafeInteger(entry.count) && entry.count > 100) {
+              knownLargeEntries.add(`${challenge.id}|${entrySignature(entry)}`);
+            }
+          });
+          adminBaselineChallenges.add(challenge.id);
         }
+      }
+
+      async function startAdminNotifications() {
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
         if (Notification.permission !== 'granted') return;
 
-        if (!knownLargeEntries.size) {
-          try {
-            const challengesResponse = await fetch('/api/challenges?admin=1', { cache: 'no-store' });
-            const challengeList = await challengesResponse.json();
-            if (challengesResponse.ok) {
-              for (const challenge of challengeList) {
-                const entriesResponse = await fetch(
-                  `/api/pushups?challengeId=${encodeURIComponent(challenge.id)}&admin=1&entries=1`,
-                  { cache: 'no-store' }
-                );
-                const entries = await entriesResponse.json();
-                if (entriesResponse.ok) entries.forEach(entry => knownLargeEntries.add(entrySignature(entry)));
-              }
-            }
-          } catch {}
+        const challengesResponse = await fetch('/api/challenges?admin=1', { cache: 'no-store' });
+        const challengeList = await challengesResponse.json();
+        if (!challengesResponse.ok) throw new Error('Impossible de charger les défis pour les notifications.');
+        if (localStorage.getItem(adminNotificationStorageKey) === null) {
+          const legacyEnabledIds = challengeList.filter(challenge => challenge.active)
+            .map(challenge => challenge.id);
+          localStorage.setItem(adminNotificationStorageKey, JSON.stringify(legacyEnabledIds));
+          const registration = await navigator.serviceWorker.ready;
+          registration.active?.postMessage({
+            type: 'ADMIN_NOTIFICATION_CONFIG',
+            challengeIds: legacyEnabledIds
+          });
         }
-
+        const enabledChallengeIds = getAdminNotificationChallengeIds();
+        if (!enabledChallengeIds.length) {
+          if (adminNotificationTimer) clearInterval(adminNotificationTimer);
+          if (adminMissedMinimumTimer) clearTimeout(adminMissedMinimumTimer);
+          adminNotificationTimer = null;
+          adminMissedMinimumTimer = null;
+          return;
+        }
+        await seedAdminLargeEntryBaseline(challengeList);
         if (adminNotificationTimer) clearInterval(adminNotificationTimer);
         adminNotificationTimer = setInterval(pollAdminLargeEntries, 15000);
         await pollAdminLargeEntries();
+        const registration = await navigator.serviceWorker.ready;
+        if ('periodicSync' in registration) {
+          try {
+            await registration.periodicSync.register('daily-missed-minimum-alert', {
+              minInterval: 12 * 60 * 60 * 1000
+            });
+          } catch {
+            // The foreground schedule still checks at 7:00 while the app is open.
+          }
+        }
+        scheduleAdminMissedMinimumCheck(registration);
+      }
+
+      function scheduleAdminMissedMinimumCheck(registration) {
+        if (adminMissedMinimumTimer) clearTimeout(adminMissedMinimumTimer);
+        const now = new Date();
+        if (now.getHours() >= 7) {
+          registration.active?.postMessage({ type: 'CHECK_MISSED_MINIMUMS' });
+        }
+
+        const nextCheck = new Date(now);
+        nextCheck.setHours(7, 0, 0, 0);
+        if (nextCheck.getTime() <= now.getTime()) nextCheck.setDate(nextCheck.getDate() + 1);
+        adminMissedMinimumTimer = setTimeout(() => {
+          registration.active?.postMessage({ type: 'CHECK_MISSED_MINIMUMS' });
+          scheduleAdminMissedMinimumCheck(registration);
+        }, nextCheck.getTime() - now.getTime());
       }
 
       async function openAdmin() {
@@ -1567,7 +1726,7 @@
             adminDashboard.hidden = false;
             adminMessage.textContent = '';
             await loadAdminChallenges();
-            await startAdminNotifications(false);
+            await startAdminNotifications();
           } else {
             adminLogin.hidden = false;
             adminMessage.textContent = '';
@@ -1722,7 +1881,6 @@
           if (!response.ok) throw new Error(result.error);
           adminLogin.reset();
           await showAdmin();
-          await startAdminNotifications(true);
         } catch (error) {
           adminMessage.textContent = error.message || 'Connexion impossible.';
         }
@@ -1775,6 +1933,11 @@
 
       document.getElementById('admin-logout').addEventListener('click', async () => {
         await fetch('/api/admin', { method: 'DELETE' });
+        adminUnlocked = false;
+        if (adminNotificationTimer) clearInterval(adminNotificationTimer);
+        if (adminMissedMinimumTimer) clearTimeout(adminMissedMinimumTimer);
+        adminNotificationTimer = null;
+        adminMissedMinimumTimer = null;
         adminDashboard.hidden = true;
         adminLogin.hidden = false;
         adminMessage.textContent = 'Tu es déconnecté.';
@@ -1801,13 +1964,20 @@
       window.addEventListener('hashchange', showView);
       showView();
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').then(async () => {
+        navigator.serviceWorker.register('/sw.js').then(async registration => {
           const savedReminder = getReminderConfig();
           if (savedReminder) {
             document.getElementById('reminder-name').value = savedReminder.name;
             document.getElementById('reminder-time').value = savedReminder.time;
-            saveReminderConfig(savedReminder);
+            registration.active?.postMessage({
+              type: 'REMINDER_CONFIG',
+              config: savedReminder
+            });
           }
+          registration.active?.postMessage({
+            type: 'ADMIN_NOTIFICATION_CONFIG',
+            challengeIds: getAdminNotificationChallengeIds()
+          });
           scheduleReminder();
         }).catch(() => {
           reminderStatusText(getReminderConfig());

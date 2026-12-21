@@ -12,12 +12,21 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('message', event => {
-  if (event.data?.type !== 'REMINDER_CONFIG') return;
-  event.waitUntil(caches.open('defi-reminders').then(cache =>
-    cache.put('/reminder-config', new Response(JSON.stringify(event.data.config), {
-      headers: { 'Content-Type': 'application/json' }
-    }))
-  ));
+  if (event.data?.type === 'REMINDER_CONFIG') {
+    event.waitUntil(caches.open('defi-reminders').then(cache =>
+      cache.put('/reminder-config', new Response(JSON.stringify(event.data.config), {
+        headers: { 'Content-Type': 'application/json' }
+      }))
+    ));
+  } else if (event.data?.type === 'ADMIN_NOTIFICATION_CONFIG') {
+    event.waitUntil(caches.open('defi-admin-reminders').then(cache =>
+      cache.put('/admin-config', new Response(JSON.stringify(event.data.challengeIds), {
+        headers: { 'Content-Type': 'application/json' }
+      }))
+    ));
+  } else if (event.data?.type === 'CHECK_MISSED_MINIMUMS') {
+    event.waitUntil(checkMissedMinimums());
+  }
 });
 
 function normalizedName(name) {
@@ -107,9 +116,96 @@ async function checkDailyReminder() {
   });
 }
 
+function dateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function dailyTargetForDate(challenge, day) {
+  const start = new Date(challenge.createdAt);
+  if (!Number.isFinite(start.getTime())) return null;
+  const dayIndex = Math.floor((Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) -
+    Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())) / 86400000) + 1;
+  if (dayIndex < 1 || !Number.isSafeInteger(challenge.targetValue)) return null;
+  if (challenge.goalType === 'daily-minimum') return challenge.targetValue;
+  if (challenge.goalType !== 'daily-rule') return null;
+
+  let target = challenge.targetValue;
+  for (let index = 1; index < dayIndex; index += 1) {
+    const next = {
+      add: target + challenge.dailyOperand,
+      subtract: target - challenge.dailyOperand,
+      multiply: target * challenge.dailyOperand,
+      divide: target / challenge.dailyOperand
+    }[challenge.dailyOperation];
+    if (!Number.isFinite(next)) return null;
+    target = Math.max(1, Math.round(next));
+  }
+  return Number.isSafeInteger(target) ? target : null;
+}
+
+async function checkMissedMinimums() {
+  if (Notification.permission !== 'granted') return;
+  const alertCache = await caches.open('defi-admin-reminders');
+  const configResponse = await alertCache.match('/admin-config');
+  if (!configResponse) return;
+  const enabledChallengeIds = new Set(await configResponse.json());
+  if (!enabledChallengeIds.size) return;
+
+  const now = new Date();
+  if (now.getHours() < 7) return;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const missedDate = dateKey(yesterday);
+  const start = new Date(yesterday.getFullYear(), yesterday.getMonth(), yesterday.getDate()).getTime();
+  const end = new Date(yesterday.getFullYear(), yesterday.getMonth(), yesterday.getDate() + 1).getTime();
+  const challengesResponse = await fetch('/api/challenges?admin=1', { cache: 'no-store' });
+  if (!challengesResponse.ok) return;
+  const challenges = await challengesResponse.json();
+
+  for (const challenge of challenges.filter(item => enabledChallengeIds.has(item.id))) {
+    if (challenge.endsAt && Date.parse(challenge.endsAt) < start) continue;
+    const target = dailyTargetForDate(challenge, yesterday);
+    if (target === null) continue;
+
+    const entriesResponse = await fetch(
+      `/api/pushups?challengeId=${encodeURIComponent(challenge.id)}&admin=1&entries=1`,
+      { cache: 'no-store' }
+    );
+    if (!entriesResponse.ok) continue;
+    const entries = await entriesResponse.json();
+    const totals = new Map();
+    const names = new Map();
+    entries.forEach(entry => {
+      const key = normalizedName(entry.name);
+      names.set(key, entry.name.trim());
+      const timestamp = Date.parse(entry.createdAt || challenge.createdAt);
+      if (Number.isFinite(timestamp) && timestamp >= start && timestamp < end) {
+        totals.set(key, (totals.get(key) || 0) + entry.count);
+      }
+    });
+
+    const eliminated = new Set((challenge.eliminatedPeople || []).map(normalizedName));
+    for (const [key, name] of names) {
+      if (eliminated.has(key) || (totals.get(key) || 0) >= target) continue;
+      const alertKey = `${challenge.id}-${missedDate}-${key}`;
+      const cacheKey = new Request(`${self.location.origin}/admin-reminders/${encodeURIComponent(alertKey)}`);
+      if (await alertCache.match(cacheKey)) continue;
+
+      await self.registration.showNotification('Minimum quotidien non atteint', {
+        body: `${name} n’a pas fait son minimum hier (${target} ${challenge.unit || 'push-ups'}). Tu peux l’éliminer dans le classement.`,
+        icon: '/icon.svg',
+        badge: '/icon.svg',
+        tag: `missed-minimum-${alertKey}`
+      });
+      await alertCache.put(cacheKey, new Response('sent'));
+    }
+  }
+}
+
 self.addEventListener('periodicsync', event => {
   if (event.tag === 'daily-push-ups-reminder') {
     event.waitUntil(checkDailyReminder());
+  } else if (event.tag === 'daily-missed-minimum-alert') {
+    event.waitUntil(checkMissedMinimums());
   }
 });
 

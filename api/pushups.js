@@ -1,4 +1,5 @@
 const store = require('../lib/store');
+const auth = require('../lib/admin-auth');
 
 function sendJson(response, status, value) {
   response.status(status).setHeader('Cache-Control', 'no-store');
@@ -7,12 +8,18 @@ function sendJson(response, status, value) {
 }
 
 module.exports = async function handler(request, response) {
-  const challengeId = request.method === 'POST'
+  const adminOnly = request.query?.admin === '1' || request.method === 'PATCH';
+  if (adminOnly && !auth.isAuthenticated(request)) {
+    sendJson(response, 401, { error: 'Connexion administrateur requise.' });
+    return;
+  }
+
+  const challengeId = request.method === 'POST' || request.method === 'PATCH'
     ? request.body?.challengeId ?? store.defaultChallenge.id
     : request.query?.challengeId || store.defaultChallenge.id;
   try {
     const challenge = await store.findChallenge(challengeId);
-    if (!challenge || !challenge.active) {
+    if (!challenge || (!challenge.active && !adminOnly)) {
       sendJson(response, 404, { error: 'Ce défi n’est pas disponible.' });
       return;
     }
@@ -22,8 +29,25 @@ module.exports = async function handler(request, response) {
       return;
     }
 
+    if (request.method === 'PATCH') {
+      const { name, count } = request.body || {};
+      if (typeof name !== 'string' || !name.trim() || name.trim().length > 80 ||
+        !Number.isSafeInteger(count) || count < 0) {
+        sendJson(response, 400, { error: 'Indiquez un nom et un total valide.' });
+        return;
+      }
+
+      const updated = await store.updatePersonTotal(challengeId, name.trim(), count);
+      if (!updated) {
+        sendJson(response, 404, { error: 'Cette personne est introuvable dans le défi.' });
+        return;
+      }
+      sendJson(response, 200, updated);
+      return;
+    }
+
     if (request.method !== 'POST') {
-      response.setHeader('Allow', 'GET, POST');
+      response.setHeader('Allow', 'GET, POST, PATCH');
       sendJson(response, 405, { error: 'Méthode non autorisée.' });
       return;
     }

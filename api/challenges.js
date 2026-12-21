@@ -11,6 +11,35 @@ function isValidName(name) {
   return typeof name === 'string' && name.trim().length > 0 && name.trim().length <= 80;
 }
 
+function isValidUnit(unit) {
+  return typeof unit === 'string' && unit.trim().length > 0 && unit.trim().length <= 40;
+}
+
+function isValidDescription(description) {
+  return typeof description === 'string' && description.length <= 1000;
+}
+
+function isValidPhotoUrl(photoUrl) {
+  if (typeof photoUrl !== 'string') return false;
+  if (photoUrl === '') return true;
+  if (/^\/uploads\/[a-f0-9-]+\.(?:png|jpg|webp)$/.test(photoUrl)) return true;
+  try {
+    const url = new URL(photoUrl);
+    return url.protocol === 'https:' && url.hostname.endsWith('.public.blob.vercel-storage.com');
+  } catch {
+    return false;
+  }
+}
+
+function normalizeMilestones(milestones) {
+  if (!Array.isArray(milestones) || milestones.length < 1 || milestones.length > 20 ||
+    milestones.some(value => !Number.isSafeInteger(value) || value < 1) ||
+    new Set(milestones).size !== milestones.length) {
+    return null;
+  }
+  return [...milestones].sort((a, b) => a - b);
+}
+
 async function withTotals(challenges) {
   return Promise.all(challenges.map(async challenge => {
     const entries = await store.getEntries(challenge.id);
@@ -44,25 +73,46 @@ module.exports = async function handler(request, response) {
     }
 
     if (request.method === 'POST') {
-      if (!isValidName(request.body?.name)) {
-        sendJson(response, 400, { error: 'Donne un nom de 1 à 80 caractères au défi.' });
+      const body = request.body || {};
+      const unit = body.unit === undefined ? 'push-ups' : body.unit;
+      const milestones = body.milestones === undefined
+        ? store.defaultChallenge.milestones
+        : normalizeMilestones(body.milestones);
+      const description = body.description === undefined ? '' : body.description;
+      const photoUrl = body.photoUrl === undefined ? '' : body.photoUrl;
+      if (!isValidName(body.name) || !isValidUnit(unit) || !milestones ||
+        !isValidDescription(description) || !isValidPhotoUrl(photoUrl)) {
+        sendJson(response, 400, { error: 'Vérifie le nom, la description, l’unité, la photo et les objectifs.' });
         return;
       }
-      const challenge = await store.createChallenge(request.body.name.trim());
+      const challenge = await store.createChallenge(body.name.trim(), {
+        unit: unit.trim(),
+        milestones,
+        description: description.trim(),
+        photoUrl
+      });
       sendJson(response, 201, challenge);
       return;
     }
 
     if (request.method === 'PATCH') {
-      const { id, name, active } = request.body || {};
+      const { id, name, active, unit, milestones, description, photoUrl } = request.body || {};
       if (typeof id !== 'string' || (name !== undefined && !isValidName(name)) ||
-        (active !== undefined && typeof active !== 'boolean')) {
+        (active !== undefined && typeof active !== 'boolean') ||
+        (unit !== undefined && !isValidUnit(unit)) ||
+        (milestones !== undefined && !normalizeMilestones(milestones)) ||
+        (description !== undefined && !isValidDescription(description)) ||
+        (photoUrl !== undefined && !isValidPhotoUrl(photoUrl))) {
         sendJson(response, 400, { error: 'Les modifications du défi sont invalides.' });
         return;
       }
       const changes = {};
       if (name !== undefined) changes.name = name.trim();
       if (active !== undefined) changes.active = active;
+      if (unit !== undefined) changes.unit = unit.trim();
+      if (milestones !== undefined) changes.milestones = normalizeMilestones(milestones);
+      if (description !== undefined) changes.description = description.trim();
+      if (photoUrl !== undefined) changes.photoUrl = photoUrl;
       const challenge = await store.updateChallenge(id, changes);
       if (!challenge) {
         sendJson(response, 404, { error: 'Défi introuvable.' });

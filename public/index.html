@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4ef">
+    <title>Défi Push-ups</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        color: #20231f;
+        background: #f5f4ef;
+        font-synthesis: none;
+      }
+
+      * { box-sizing: border-box; }
+
+      body { margin: 0; min-width: 320px; }
+
+      header {
+        padding: 1.25rem max(1.25rem, calc((100% - 900px) / 2));
+        background: #fff;
+        border-bottom: 1px solid #e4e3dc;
+      }
+
+      header h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+
+      nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+      nav a {
+        padding: .55rem .85rem;
+        border-radius: 999px;
+        color: inherit;
+        text-decoration: none;
+      }
+
+      nav a[aria-current="page"] { color: #fff; background: #236b4c; }
+
+      main { width: min(100% - 2rem, 700px); margin: 3rem auto; }
+
+      section {
+        padding: clamp(1.5rem, 6vw, 3rem);
+        border: 1px solid #e4e3dc;
+        border-radius: 1.25rem;
+        background: #fff;
+        box-shadow: 0 12px 35px #20231f0b;
+      }
+
+      section[hidden] { display: none; }
+      h2 { margin-top: 0; }
+      .eyebrow { color: #587062; font-weight: 700; }
+      .total { margin: .25rem 0; color: #236b4c; font-size: clamp(3.5rem, 15vw, 6rem); font-weight: 750; line-height: 1; }
+      .muted { color: #656a64; }
+
+      table { width: 100%; margin-top: 1.5rem; border-collapse: collapse; text-align: left; }
+      th, td { padding: .85rem .5rem; border-bottom: 1px solid #e4e3dc; }
+      th:last-child, td:last-child { text-align: right; }
+
+      form { display: grid; gap: 1rem; }
+      label { display: grid; gap: .4rem; font-weight: 650; }
+      input { width: 100%; padding: .8rem; border: 1px solid #b9beb8; border-radius: .6rem; font: inherit; }
+      button { padding: .85rem 1rem; border: 0; border-radius: .6rem; color: white; background: #236b4c; font: inherit; font-weight: 700; cursor: pointer; }
+      button:hover { background: #19553b; }
+      button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #dfaa43; outline-offset: 3px; }
+      [role="status"] { min-height: 1.5em; }
+
+      @media (min-width: 600px) {
+        header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+        header h1 { margin: 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Défi Push-ups</h1>
+      <nav aria-label="Navigation principale">
+        <a href="#accueil" data-view="accueil">Accueil</a>
+        <a href="#total" data-view="total">Total</a>
+        <a href="#ajouter" data-view="ajouter">Ajouter des push-ups</a>
+      </nav>
+    </header>
+
+    <main>
+      <section id="accueil">
+        <p class="eyebrow">On se dépasse ensemble</p>
+        <h2>Le défi de tout le monde</h2>
+        <p class="total" data-total>—</p>
+        <p class="muted">push-ups réalisés au total</p>
+      </section>
+
+      <section id="total" hidden>
+        <p class="eyebrow">Chaque répétition compte</p>
+        <h2>Le classement</h2>
+        <p>Tout le monde : <strong data-total>—</strong> push-ups</p>
+        <table>
+          <thead><tr><th>Personne</th><th>Push-ups</th></tr></thead>
+          <tbody id="people"></tbody>
+        </table>
+        <p class="muted" id="empty" hidden>Aucune inscription pour le moment.</p>
+      </section>
+
+      <section id="ajouter" hidden>
+        <p class="eyebrow">À toi de jouer</p>
+        <h2>Ajouter des push-ups</h2>
+        <form id="submission">
+          <label for="name">Ton nom
+            <input id="name" name="name" maxlength="80" autocomplete="name" required>
+          </label>
+          <label for="count">Nombre de push-ups
+            <input id="count" name="count" type="number" min="1" step="1" inputmode="numeric" required>
+          </label>
+          <button type="submit">Enregistrer</button>
+        </form>
+        <p id="message" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+
+    <script>
+      const views = ['accueil', 'total', 'ajouter'];
+      const sections = views.map(view => document.getElementById(view));
+      const links = [...document.querySelectorAll('nav a')];
+      const form = document.getElementById('submission');
+      const message = document.getElementById('message');
+      let entries = [];
+
+      function normalizedName(name) {
+        return name.normalize('NFD').replace(/\p{Diacritic}/gu, '')
+          .trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr-FR');
+      }
+
+      function render() {
+        const total = entries.reduce((sum, entry) => sum + entry.count, 0);
+        document.querySelectorAll('[data-total]').forEach(element => {
+          element.textContent = total.toLocaleString('fr-FR');
+        });
+
+        const people = new Map();
+        entries.forEach(({ name, count }) => {
+          const key = normalizedName(name);
+          const person = people.get(key);
+          if (person) person.count += count;
+          else people.set(key, { name: name.trim(), count });
+        });
+
+        const body = document.getElementById('people');
+        body.replaceChildren();
+        [...people.values()]
+          .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'fr'))
+          .forEach(person => {
+            const row = document.createElement('tr');
+            const name = document.createElement('td');
+            const count = document.createElement('td');
+            name.textContent = person.name;
+            count.textContent = person.count.toLocaleString('fr-FR');
+            row.append(name, count);
+            body.append(row);
+          });
+        document.getElementById('empty').hidden = people.size > 0;
+      }
+
+      async function loadEntries() {
+        try {
+          const response = await fetch('/api/pushups', { cache: 'no-store' });
+          if (!response.ok) throw new Error();
+          entries = await response.json();
+          render();
+        } catch {
+          message.textContent = 'Impossible de charger les inscriptions. Réessaie plus tard.';
+        }
+      }
+
+      function showView() {
+        const current = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'accueil';
+        sections.forEach(section => { section.hidden = section.id !== current; });
+        links.forEach(link => {
+          if (link.dataset.view === current) link.setAttribute('aria-current', 'page');
+          else link.removeAttribute('aria-current');
+        });
+      }
+
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const submit = form.querySelector('button');
+        submit.disabled = true;
+        message.textContent = 'Enregistrement…';
+        try {
+          const response = await fetch('/api/pushups', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: form.elements.name.value,
+              count: Number(form.elements.count.value)
+            })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error);
+          form.elements.count.value = '';
+          message.textContent = 'Tes push-ups ont été ajoutés !';
+          await loadEntries();
+        } catch (error) {
+          message.textContent = error.message || 'Impossible d’enregistrer. Réessaie plus tard.';
+        } finally {
+          submit.disabled = false;
+        }
+      });
+
+      window.addEventListener('hashchange', showView);
+      showView();
+      loadEntries();
+    </script>
+  </body>
+</html>

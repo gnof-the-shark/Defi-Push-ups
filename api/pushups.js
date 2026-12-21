@@ -25,6 +25,10 @@ module.exports = async function handler(request, response) {
       return;
     }
     if (request.method === 'GET') {
+      if (adminOnly && request.query?.entries === '1') {
+        sendJson(response, 200, await store.getEntries(challengeId));
+        return;
+      }
       sendJson(response, 200, await store.getPeople(challengeId));
       return;
     }

@@ -7,12 +7,16 @@ test('legacy and maximum challenges default to collective mode without a target'
     competitionMode: 'collective',
     goalType: 'maximum',
     targetValue: null,
+    dailyOperation: null,
+    dailyOperand: null,
     endsAt: null
   });
   assert.deepEqual(rules.normalizeSettings({ goalType: 'maximum', targetValue: null }), {
     competitionMode: 'collective',
     goalType: 'maximum',
     targetValue: null,
+    dailyOperation: null,
+    dailyOperand: null,
     endsAt: null
   });
 });
@@ -30,8 +34,74 @@ test('goal settings require a positive target and a valid UTC end date', () => {
     competitionMode: 'free-for-all',
     goalType: 'daily-minimum',
     targetValue: 20,
+    dailyOperation: null,
+    dailyOperand: null,
     endsAt: '2026-12-31T23:59:00.000Z'
   });
+});
+
+test('daily rules validate operations and calculate cumulative targets', () => {
+  assert.equal(rules.normalizeSettings({
+    goalType: 'daily-rule',
+    targetValue: 10
+  }), null);
+  assert.equal(rules.normalizeSettings({
+    goalType: 'daily-rule',
+    targetValue: 10,
+    dailyOperation: 'add',
+    dailyOperand: 0
+  }), null);
+  assert.deepEqual(rules.normalizeSettings({
+    goalType: 'daily-rule',
+    targetValue: 10,
+    dailyOperation: 'add',
+    dailyOperand: 5
+  }), {
+    competitionMode: 'collective',
+    goalType: 'daily-rule',
+    targetValue: 10,
+    dailyOperation: 'add',
+    dailyOperand: 5,
+    endsAt: null
+  });
+
+  const challenge = {
+    createdAt: '2026-01-01T10:00:00.000Z',
+    goalType: 'daily-rule',
+    targetValue: 10,
+    dailyOperation: 'add',
+    dailyOperand: 5
+  };
+  const status = rules.dailyRuleStatus(challenge, [{ count: 40 }], new Date('2026-01-03T12:00:00.000Z'));
+  assert.deepEqual(status, {
+    completedDays: 3,
+    todayTarget: 20,
+    required: 45,
+    total: 40,
+    remaining: 5,
+    surplus: 0
+  });
+  assert.deepEqual(rules.dailyRuleProgress({
+    ...challenge,
+    dailyOperation: 'divide',
+    dailyOperand: 3
+  }, 3), { todayTarget: 1, required: 14 });
+  assert.deepEqual(rules.dailyRuleProgress({
+    ...challenge,
+    targetValue: 11,
+    dailyOperation: 'divide',
+    dailyOperand: 4
+  }, 2), { todayTarget: 3, required: 14 });
+  assert.deepEqual(rules.dailyRuleProgress({
+    ...challenge,
+    dailyOperation: 'subtract',
+    dailyOperand: 5
+  }, 4), { todayTarget: 1, required: 17 });
+  assert.deepEqual(rules.dailyRuleProgress({
+    ...challenge,
+    dailyOperation: 'multiply',
+    dailyOperand: 2
+  }, 3), { todayTarget: 40, required: 70 });
 });
 
 test('daily minimum surplus carries forward as covered days', () => {

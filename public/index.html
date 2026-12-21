@@ -294,11 +294,23 @@
               <select id="new-challenge-goal" name="goalType">
                 <option value="maximum">Faire le maximum</option>
                 <option value="daily-minimum">Un minimum à faire chaque jour</option>
+                <option value="daily-rule">Règle quotidienne</option>
                 <option value="fixed-total">Atteindre un total de push-ups</option>
               </select>
             </label>
             <label for="new-challenge-target">Nombre de push-ups visé
               <input id="new-challenge-target" name="targetValue" type="number" min="1" step="1" inputmode="numeric">
+            </label>
+            <label for="new-challenge-operation" hidden>Opération quotidienne
+              <select id="new-challenge-operation" name="dailyOperation">
+                <option value="add">Ajouter (+)</option>
+                <option value="subtract">Soustraire (−)</option>
+                <option value="multiply">Multiplier (×)</option>
+                <option value="divide">Diviser (÷)</option>
+              </select>
+            </label>
+            <label for="new-challenge-operand" hidden>Valeur de l’opération
+              <input id="new-challenge-operand" name="dailyOperand" type="number" min="1" step="1" inputmode="numeric">
             </label>
             <label for="new-challenge-ends-at">Fin du défi (facultative)
               <input id="new-challenge-ends-at" name="endsAt" type="datetime-local">
@@ -368,6 +380,8 @@
         document.getElementById('challenge-goal-title').textContent =
           challenge.goalType === 'daily-minimum'
             ? `Minimum quotidien : ${challenge.targetValue.toLocaleString('fr-FR')} ${challenge.unit || defaultUnit}`
+            : challenge.goalType === 'daily-rule'
+              ? `Règle quotidienne : ${dailyTarget(challenge).toLocaleString('fr-FR')} ${challenge.unit || defaultUnit} aujourd’hui (${dailyOperationLabel(challenge)})`
             : challenge.goalType === 'fixed-total'
               ? `Objectif : ${challenge.targetValue.toLocaleString('fr-FR')} ${challenge.unit || defaultUnit}`
               : '';
@@ -382,17 +396,58 @@
         }
       }
 
-      function requiredDailyTotal(challenge, now = Date.now()) {
+      function elapsedChallengeDays(challenge, now = Date.now()) {
         const start = Date.parse(challenge.createdAt);
-        if (!Number.isFinite(start) || !Number.isSafeInteger(challenge.targetValue)) return null;
+        if (!Number.isFinite(start)) return null;
         const today = Math.floor(now / dayMilliseconds);
         const end = challenge.endsAt ? Date.parse(challenge.endsAt) : Number.POSITIVE_INFINITY;
         if (!Number.isFinite(end) && end !== Number.POSITIVE_INFINITY) return null;
         const finalDay = Math.min(today, Math.floor(end / dayMilliseconds));
         const ended = Number.isFinite(end) && end <= now;
-        const days = finalDay - Math.floor(start / dayMilliseconds) +
-          (ended && finalDay >= Math.floor(start / dayMilliseconds) ? 1 : 0);
-        return Math.max(0, days) * challenge.targetValue;
+        return Math.max(0, finalDay - Math.floor(start / dayMilliseconds) +
+          ((challenge.goalType === 'daily-rule' || ended) &&
+            finalDay >= Math.floor(start / dayMilliseconds) ? 1 : 0));
+      }
+
+      function dailyRuleProgress(challenge, days) {
+        let target = challenge.targetValue;
+        let required = 0;
+        for (let day = 1; day <= days; day += 1) {
+          if (day > 1) {
+            const next = {
+              add: target + challenge.dailyOperand,
+              subtract: target - challenge.dailyOperand,
+              multiply: target * challenge.dailyOperand,
+              divide: target / challenge.dailyOperand
+            }[challenge.dailyOperation];
+            target = Math.max(1, Math.round(next));
+          }
+          if (!Number.isSafeInteger(target)) return null;
+          required += target;
+          if (!Number.isSafeInteger(required)) return null;
+        }
+        return { todayTarget: days > 0 ? target : challenge.targetValue, required };
+      }
+
+      function dailyOperationLabel(challenge) {
+        const symbols = { add: '+', subtract: '−', multiply: '×', divide: '÷' };
+        return `${symbols[challenge.dailyOperation]} ${challenge.dailyOperand} par jour`;
+      }
+
+      function dailyTarget(challenge, now = Date.now()) {
+        const days = elapsedChallengeDays(challenge, now);
+        if (days === null || !Number.isSafeInteger(challenge.targetValue)) return challenge.targetValue;
+        if (challenge.goalType !== 'daily-rule') return challenge.targetValue;
+        return dailyRuleProgress(challenge, days)?.todayTarget ?? challenge.targetValue;
+      }
+
+      function requiredDailyTotal(challenge, now = Date.now()) {
+        const days = elapsedChallengeDays(challenge, now);
+        if (days === null || !Number.isSafeInteger(challenge.targetValue)) return null;
+        if (challenge.goalType === 'daily-rule') {
+          return dailyRuleProgress(challenge, days)?.required ?? null;
+        }
+        return days * challenge.targetValue;
       }
 
       function goalProgress(total, challenge = selectedChallenge) {
@@ -406,11 +461,23 @@
         if (required === null) return 'La progression quotidienne est indisponible.';
         const surplus = Math.max(0, total - required);
         const remaining = Math.max(0, required - total);
-        return dailyStatusText({ remaining, surplus, carriedDays: Math.floor(surplus / challenge.targetValue) }, challenge);
+        return dailyStatusText({
+          remaining,
+          surplus,
+          todayTarget: dailyTarget(challenge),
+          carriedDays: Math.floor(surplus / challenge.targetValue)
+        }, challenge);
       }
 
       function dailyStatusText(status, challenge) {
         const unit = challenge.unit || defaultUnit;
+        if (challenge.goalType === 'daily-rule') {
+          const target = status.todayTarget.toLocaleString('fr-FR');
+          if (status.remaining) {
+            return `Objectif du jour : ${target} ${unit}. Il manque ${status.remaining.toLocaleString('fr-FR')} ${unit} pour atteindre l’objectif cumulé.`;
+          }
+          return `Objectif du jour (${target} ${unit}) respecté. ${status.surplus.toLocaleString('fr-FR')} ${unit} d’avance sont reportés.`;
+        }
         if (status.remaining) {
           return `Il manque ${status.remaining.toLocaleString('fr-FR')} ${unit} pour respecter le minimum cumulé à ce jour.`;
         }
@@ -431,6 +498,8 @@
           status.textContent = 'Objectif individuel : consulte le classement pour voir la progression de chaque personne.';
         } else if (selectedChallenge.dailyMinimumStatus) {
           status.textContent = dailyStatusText(selectedChallenge.dailyMinimumStatus, selectedChallenge);
+        } else if (selectedChallenge.dailyRuleStatus) {
+          status.textContent = dailyStatusText(selectedChallenge.dailyRuleStatus, selectedChallenge);
         } else {
           status.textContent = goalProgress(total);
         }
@@ -753,7 +822,7 @@
           goalLabel.textContent = 'Objectif du défi';
           const goalInput = document.createElement('select');
           goalInput.name = 'goalType';
-          goalInput.innerHTML = '<option value="maximum">Faire le maximum</option><option value="daily-minimum">Un minimum à faire chaque jour</option><option value="fixed-total">Atteindre un total de push-ups</option>';
+          goalInput.innerHTML = '<option value="maximum">Faire le maximum</option><option value="daily-minimum">Un minimum à faire chaque jour</option><option value="daily-rule">Règle quotidienne</option><option value="fixed-total">Atteindre un total de push-ups</option>';
           goalInput.value = challenge.goalType || 'maximum';
           goalLabel.append(goalInput);
           const targetLabel = document.createElement('label');
@@ -766,6 +835,23 @@
           targetInput.inputMode = 'numeric';
           targetInput.value = challenge.targetValue || '';
           targetLabel.append(targetInput);
+          const operationLabel = document.createElement('label');
+          operationLabel.textContent = 'Opération quotidienne';
+          const operationInput = document.createElement('select');
+          operationInput.name = 'dailyOperation';
+          operationInput.innerHTML = '<option value="add">Ajouter (+)</option><option value="subtract">Soustraire (−)</option><option value="multiply">Multiplier (×)</option><option value="divide">Diviser (÷)</option>';
+          operationInput.value = challenge.dailyOperation || 'add';
+          operationLabel.append(operationInput);
+          const operandLabel = document.createElement('label');
+          operandLabel.textContent = 'Valeur de l’opération';
+          const operandInput = document.createElement('input');
+          operandInput.name = 'dailyOperand';
+          operandInput.type = 'number';
+          operandInput.min = '1';
+          operandInput.step = '1';
+          operandInput.inputMode = 'numeric';
+          operandInput.value = challenge.dailyOperand || '';
+          operandLabel.append(operandInput);
           const endLabel = document.createElement('label');
           endLabel.textContent = 'Fin du défi (facultative)';
           const endInput = document.createElement('input');
@@ -806,11 +892,13 @@
           cancel.className = 'secondary-button';
           cancel.textContent = 'Annuler';
           editForm.append(
-            label, unitLabel, modeLabel, goalLabel, targetLabel, endLabel,
+            label, unitLabel, modeLabel, goalLabel, targetLabel, operationLabel, operandLabel, endLabel,
             milestonesLabel, descriptionLabel,
             photoLabel, photoPreview, removePhotoLabel, save, cancel
           );
-          configureTargetInput(goalInput, targetLabel, targetInput);
+          configureTargetInput(
+            goalInput, targetLabel, targetInput, operationLabel, operationInput, operandLabel, operandInput
+          );
           actions.append(edit, toggle);
           card.append(title, actions, editForm, peopleDetails);
           list.append(card);
@@ -827,6 +915,8 @@
               competitionMode: modeInput.value,
               goalType: goalInput.value,
               targetValue: goalInput.value === 'maximum' ? null : Number(targetInput.value),
+              dailyOperation: goalInput.value === 'daily-rule' ? operationInput.value : null,
+              dailyOperand: goalInput.value === 'daily-rule' ? Number(operandInput.value) : null,
               endsAt: fromLocalDateTime(endInput.value),
               description: descriptionInput.value.trim()
             };
@@ -849,11 +939,22 @@
         return value.split(',').map(part => Number(part.trim()));
       }
 
-      function configureTargetInput(select, label, input) {
+      function configureTargetInput(
+        select, label, input, operationLabel, operationInput, operandLabel, operandInput
+      ) {
         const update = () => {
           const needed = select.value !== 'maximum';
           label.hidden = !needed;
           input.required = needed;
+          label.firstChild.textContent = select.value === 'daily-rule'
+            ? 'Nombre de push-ups le premier jour'
+            : 'Nombre de push-ups visé';
+          if (operationLabel && operationInput && operandLabel && operandInput) {
+            const hasRule = select.value === 'daily-rule';
+            operationLabel.hidden = !hasRule;
+            operandLabel.hidden = !hasRule;
+            operandInput.required = hasRule;
+          }
         };
         select.addEventListener('change', update);
         update();
@@ -1099,6 +1200,12 @@
               targetValue: form.elements.goalType.value === 'maximum'
                 ? null
                 : Number(form.elements.targetValue.value),
+              dailyOperation: form.elements.goalType.value === 'daily-rule'
+                ? form.elements.dailyOperation.value
+                : null,
+              dailyOperand: form.elements.goalType.value === 'daily-rule'
+                ? Number(form.elements.dailyOperand.value)
+                : null,
               endsAt: fromLocalDateTime(form.elements.endsAt.value),
               milestones: parseMilestones(form.elements.milestones.value),
               description: form.elements.description.value.trim(),
@@ -1128,7 +1235,11 @@
       configureTargetInput(
         document.getElementById('new-challenge-goal'),
         document.querySelector('label[for="new-challenge-target"]'),
-        document.getElementById('new-challenge-target')
+        document.getElementById('new-challenge-target'),
+        document.querySelector('label[for="new-challenge-operation"]'),
+        document.getElementById('new-challenge-operation'),
+        document.querySelector('label[for="new-challenge-operand"]'),
+        document.getElementById('new-challenge-operand')
       );
 
       document.getElementById('admin-trigger').addEventListener('click', () => {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<strings>
+  <string id="AppName">Défi Push-ups</string>
+  <string id="ServerUrl">URL du site HTTPS</string>
+  <string id="PersonName">Nom dans le défi</string>
+  <string id="ChallengeId">ID du défi (facultatif)</string>
+</strings>

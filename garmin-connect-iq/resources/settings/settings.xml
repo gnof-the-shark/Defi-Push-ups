@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings>
+  <setting propertyKey="serverUrl" title="@Strings.ServerUrl">
+    <settingConfig type="alphaNumeric"/>
+  </setting>
+  <setting propertyKey="name" title="@Strings.PersonName">
+    <settingConfig type="alphaNumeric"/>
+  </setting>
+  <setting propertyKey="challengeId" title="@Strings.ChallengeId">
+    <settingConfig type="alphaNumeric"/>
+  </setting>
+</settings>

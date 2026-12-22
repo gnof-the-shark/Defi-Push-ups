@@ -471,6 +471,14 @@
           </label>
           <button type="submit">Activer la notification</button>
         </form>
+        <p class="muted" id="reminder-help">
+          Pour les notifications web, installe d’abord le site : sur iPhone/iPad,
+          ouvre-le dans Safari, touche Partager puis « Sur l’écran d’accueil »;
+          sur Android, ouvre-le dans Chrome, touche ⋮ puis « Installer l’application »
+          ou « Ajouter à l’écran d’accueil ». Ouvre ensuite l’application installée,
+          autorise les notifications et réactive le rappel. Pour les notifications
+          sur une Garmin, active les notifications du téléphone dans Garmin Connect.
+        </p>
         <p id="reminder-status" role="status" aria-live="polite"></p>
         <fieldset id="person-choices" hidden>
           <legend>Plusieurs personnes correspondent. Pour qui veux-tu ajouter ces push-ups ?</legend>
@@ -1920,18 +1928,35 @@
       document.getElementById('reminder-settings').addEventListener('submit', async event => {
         event.preventDefault();
         if (!selectedChallenge) return;
+        const status = document.getElementById('reminder-status');
         if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-          document.getElementById('reminder-status').textContent =
-            'Les notifications ne sont pas disponibles dans ce navigateur.';
+          status.textContent =
+            'Ce navigateur ne gère pas les notifications web. Installe le site sur l’écran d’accueil et ouvre sa version installée.';
           return;
         }
 
         const formElement = event.currentTarget;
         if (!formElement.reportValidity()) return;
-        const permission = await Notification.requestPermission();
+        const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        const isInstalled = window.matchMedia('(display-mode: standalone)').matches ||
+          navigator.standalone === true;
+        if (isIOS && !isInstalled) {
+          status.textContent =
+            'Sur iPhone/iPad, ajoute d’abord ce site à l’écran d’accueil depuis Safari, puis ouvre l’application installée pour activer les notifications.';
+          return;
+        }
+
+        let permission;
+        try {
+          permission = await Notification.requestPermission();
+        } catch {
+          status.textContent =
+            'Impossible de demander l’autorisation. Installe le site sur l’écran d’accueil, ouvre-le depuis son icône, puis réessaie.';
+          return;
+        }
         if (permission !== 'granted') {
-          document.getElementById('reminder-status').textContent =
-            'Autorisation de notification refusée.';
+          status.textContent =
+            'Autorisation refusée. Active les notifications du site dans les réglages du navigateur ou du téléphone, puis réessaie.';
           return;
         }
 

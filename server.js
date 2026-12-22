@@ -22,7 +22,7 @@ function sendJson(response, status, value) {
 
 async function handleApi(request, response, url, handler) {
   try {
-    if (request.method === 'POST' || request.method === 'PATCH') {
+    if (['POST', 'PATCH', 'DELETE'].includes(request.method)) {
       let body = '';
       const bodyLimit = url.pathname === '/api/challenge-photo' ? 3 * 1024 * 1024 : 16_384;
       for await (const chunk of request) {

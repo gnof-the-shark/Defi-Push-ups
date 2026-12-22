@@ -83,6 +83,7 @@ module.exports = async function handler(request, response) {
         targetValue: body.targetValue,
         dailyOperation: body.dailyOperation,
         dailyOperand: body.dailyOperand,
+        startsAt: body.startsAt === '' ? null : body.startsAt,
         endsAt: body.endsAt === '' ? null : body.endsAt
       });
       const unit = body.unit === undefined ? 'push-ups' : body.unit;
@@ -107,6 +108,21 @@ module.exports = async function handler(request, response) {
       return;
     }
 
+    if (request.method === 'DELETE') {
+      const id = request.body?.id;
+      if (typeof id !== 'string' || !id) {
+        sendJson(response, 400, { error: 'Le défi à supprimer est invalide.' });
+        return;
+      }
+      const challenge = await store.deleteChallenge(id);
+      if (!challenge) {
+        sendJson(response, 404, { error: 'Défi introuvable.' });
+        return;
+      }
+      sendJson(response, 200, { id: challenge.id });
+      return;
+    }
+
     if (request.method === 'PATCH') {
       const { id, name, active, unit, milestones, description, photoUrl } = request.body || {};
       const body = request.body || {};
@@ -114,7 +130,7 @@ module.exports = async function handler(request, response) {
       const settings = existing && (
         body.competitionMode !== undefined || body.goalType !== undefined ||
         body.targetValue !== undefined || body.dailyOperation !== undefined ||
-        body.dailyOperand !== undefined || body.endsAt !== undefined
+        body.dailyOperand !== undefined || body.startsAt !== undefined || body.endsAt !== undefined
       ) ? rules.normalizeSettings({
         competitionMode: body.competitionMode ?? existing.competitionMode,
         goalType: body.goalType ?? existing.goalType,
@@ -127,6 +143,7 @@ module.exports = async function handler(request, response) {
         targetValue: body.targetValue === undefined
           ? ((body.goalType ?? existing.goalType) === 'maximum' ? null : existing.targetValue)
           : body.targetValue,
+        startsAt: body.startsAt === undefined ? existing.startsAt : body.startsAt === '' ? null : body.startsAt,
         endsAt: body.endsAt === undefined ? existing.endsAt : body.endsAt === '' ? null : body.endsAt
       }) : null;
       if (typeof id !== 'string' || (name !== undefined && !isValidName(name)) ||
@@ -136,7 +153,8 @@ module.exports = async function handler(request, response) {
         (description !== undefined && !isValidDescription(description)) ||
         ((body.competitionMode !== undefined || body.goalType !== undefined ||
           body.targetValue !== undefined || body.dailyOperation !== undefined ||
-          body.dailyOperand !== undefined || body.endsAt !== undefined) && !settings) ||
+        body.dailyOperand !== undefined || body.startsAt !== undefined ||
+        body.endsAt !== undefined) && !settings) ||
         (photoUrl !== undefined && !isValidPhotoUrl(photoUrl))) {
         sendJson(response, 400, { error: 'Les modifications du défi sont invalides.' });
         return;
@@ -158,7 +176,7 @@ module.exports = async function handler(request, response) {
       return;
     }
 
-    response.setHeader('Allow', 'GET, POST, PATCH');
+    response.setHeader('Allow', 'GET, POST, PATCH, DELETE');
     sendJson(response, 405, { error: 'Méthode non autorisée.' });
   } catch (error) {
     sendJson(response, error.status || 500, {

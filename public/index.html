@@ -155,6 +155,17 @@
       .challenge-card img, .challenge-photo { display: block; width: 100%; max-height: 18rem; margin-bottom: .75rem; border-radius: .5rem; object-fit: cover; }
       .challenge-description { white-space: pre-wrap; }
       .challenge-meta { margin: .5rem 0; }
+      .challenge-start-countdown {
+        margin: 3rem 0;
+        padding: 2rem 1rem;
+        border-radius: .75rem;
+        background: #f3f6f2;
+        color: #236b4c;
+        font-size: clamp(2rem, 8vw, 5rem);
+        font-weight: 800;
+        line-height: 1.15;
+        text-align: center;
+      }
       .challenge-goal { margin-top: 1.5rem; padding: 1rem; border-radius: .75rem; background: #f3f6f2; }
       .challenge-goal p { margin: .35rem 0; }
       .admin-challenge { display: grid; gap: .75rem; }
@@ -396,30 +407,32 @@
       </section>
 
       <section id="defi" hidden>
-        <p class="eyebrow">On se dépasse ensemble</p>
-        <h2 id="challenge-title">Le défi de tout le monde</h2>
-        <img class="challenge-photo" id="challenge-photo" alt="" hidden>
-        <p class="challenge-description muted" id="challenge-description" hidden></p>
-        <p class="challenge-meta muted" id="competition-mode"></p>
         <p class="challenge-meta muted" id="challenge-countdown" aria-live="polite" hidden></p>
-        <p class="total" data-total>—</p>
-        <p class="muted">Total cumulé</p>
-        <div class="challenge-goal" id="challenge-goal" hidden>
-          <strong id="challenge-goal-title"></strong>
-          <p id="challenge-goal-status"></p>
-        </div>
-        <div class="milestones">
-          <h3>Nos objectifs</h3>
-          <p class="muted" id="next-goal">Chargement des objectifs…</p>
-          <div class="milestone-scroll" tabindex="0" aria-label="Frise des objectifs, défilement horizontal possible">
-            <div class="milestone-track" id="milestone-track">
-              <div class="progress-line">
-                <div class="progress-current" id="progress-current" data-edge="start">0</div>
-                <div class="progress-rail" role="progressbar" aria-label="Progression du défi" aria-valuemin="0" aria-valuemax="1000000" aria-valuenow="0">
-                  <div class="progress-fill"></div>
+        <div id="challenge-content">
+          <p class="eyebrow">On se dépasse ensemble</p>
+          <h2 id="challenge-title">Le défi de tout le monde</h2>
+          <img class="challenge-photo" id="challenge-photo" alt="" hidden>
+          <p class="challenge-description muted" id="challenge-description" hidden></p>
+          <p class="challenge-meta muted" id="competition-mode"></p>
+          <p class="total" data-total>—</p>
+          <p class="muted">Total cumulé</p>
+          <div class="challenge-goal" id="challenge-goal" hidden>
+            <strong id="challenge-goal-title"></strong>
+            <p id="challenge-goal-status"></p>
+          </div>
+          <div class="milestones">
+            <h3>Nos objectifs</h3>
+            <p class="muted" id="next-goal">Chargement des objectifs…</p>
+            <div class="milestone-scroll" tabindex="0" aria-label="Frise des objectifs, défilement horizontal possible">
+              <div class="milestone-track" id="milestone-track">
+                <div class="progress-line">
+                  <div class="progress-current" id="progress-current" data-edge="start">0</div>
+                  <div class="progress-rail" role="progressbar" aria-label="Progression du défi" aria-valuemin="0" aria-valuemax="1000000" aria-valuenow="0">
+                    <div class="progress-fill"></div>
+                  </div>
                 </div>
+                <ol class="milestone-list" id="milestone-list"></ol>
               </div>
-              <ol class="milestone-list" id="milestone-list"></ol>
             </div>
           </div>
         </div>
@@ -515,6 +528,9 @@
             </label>
             <label for="new-challenge-ends-at">Fin du défi (facultative)
               <input id="new-challenge-ends-at" name="endsAt" type="datetime-local">
+            </label>
+            <label for="new-challenge-starts-at">Début du défi (facultatif)
+              <input id="new-challenge-starts-at" name="startsAt" type="datetime-local">
             </label>
             <label for="new-challenge-description">Description (facultative)
               <textarea id="new-challenge-description" name="description" maxlength="1000" rows="4"></textarea>
@@ -789,18 +805,22 @@
               : '';
         renderGoalStatus();
         if (countdownTimer) clearInterval(countdownTimer);
-        const countdown = document.getElementById('challenge-countdown');
-        countdown.hidden = !challenge.endsAt;
-        form.querySelector('button').disabled = Boolean(challenge.endsAt && Date.parse(challenge.endsAt) <= Date.now());
-        if (challenge.endsAt) {
+        const start = Date.parse(challenge.startsAt);
+        const end = Date.parse(challenge.endsAt);
+        if (Number.isFinite(start) || Number.isFinite(end)) {
           renderCountdown();
           countdownTimer = setInterval(renderCountdown, 1000);
+        } else {
+          document.getElementById('challenge-content').hidden = false;
+          document.getElementById('challenge-countdown').hidden = true;
+          form.querySelector('button').disabled = false;
         }
       }
 
       function elapsedChallengeDays(challenge, now = Date.now()) {
-        const start = Date.parse(challenge.createdAt);
+        const start = Date.parse(challenge.startsAt || challenge.createdAt);
         if (!Number.isFinite(start)) return null;
+        if (now < start) return 0;
         const today = Math.floor(now / dayMilliseconds);
         const end = challenge.endsAt ? Date.parse(challenge.endsAt) : Number.POSITIVE_INFINITY;
         if (!Number.isFinite(end) && end !== Number.POSITIVE_INFINITY) return null;
@@ -909,25 +929,54 @@
 
       function renderCountdown() {
         const output = document.getElementById('challenge-countdown');
+        const content = document.getElementById('challenge-content');
+        const now = Date.now();
+        const wasUpcoming = content.hidden;
+        const start = Date.parse(selectedChallenge?.startsAt);
         const end = Date.parse(selectedChallenge?.endsAt);
+        const upcoming = Number.isFinite(start) && start > now;
+        content.hidden = upcoming;
+        output.classList.toggle('challenge-start-countdown', upcoming);
+        form.querySelector('button').disabled = upcoming || (Number.isFinite(end) && end <= now);
+
+        if (upcoming) {
+          output.hidden = false;
+          output.textContent = `Le défi commence dans ${formatCountdown(start - now)}`;
+          return;
+        }
+
+        if (wasUpcoming) {
+          showView();
+          loadEntries();
+        }
+        if (Number.isFinite(end) && end <= now) {
+          output.hidden = false;
+          output.textContent = 'Défi terminé — les inscriptions sont fermées.';
+          return;
+        }
+
         if (!Number.isFinite(end)) {
           output.hidden = true;
+          if (countdownTimer) clearInterval(countdownTimer);
+          countdownTimer = null;
           return;
         }
         output.hidden = false;
-        const remaining = end - Date.now();
-        if (remaining <= 0) {
-          output.textContent = 'Défi terminé — les inscriptions sont fermées.';
-          form.querySelector('button').disabled = true;
-          return;
-        }
-        form.querySelector('button').disabled = false;
-        const seconds = Math.floor(remaining / 1000);
+        output.textContent = `Temps restant : ${formatCountdown(end - now)}`;
+      }
+
+      function formatCountdown(remaining) {
+        const seconds = Math.max(0, Math.floor(remaining / 1000));
         const days = Math.floor(seconds / 86400);
         const hours = Math.floor((seconds % 86400) / 3600);
         const minutes = Math.floor((seconds % 3600) / 60);
         const rest = seconds % 60;
-        output.textContent = `Temps restant : ${days} j ${hours} h ${minutes} min ${rest} s`;
+        return `${days} j ${hours} h ${minutes} min ${rest} s`;
+      }
+
+      function isChallengeUpcoming(challenge, now = Date.now()) {
+        const start = Date.parse(challenge?.startsAt);
+        return Number.isFinite(start) && start > now;
       }
 
       function readImageAsBase64(file) {
@@ -1103,7 +1152,9 @@
             currentView !== 'total' && currentView !== 'ajouter') {
             location.hash = 'defi';
           }
-          if (previousChallengeId !== selectedChallenge.id) loadEntries();
+          if (previousChallengeId !== selectedChallenge.id && !isChallengeUpcoming(selectedChallenge)) {
+            loadEntries();
+          }
           return;
         }
 
@@ -1159,7 +1210,7 @@
         entries = [];
         setChallengeDetails(challenge);
         location.hash = 'defi';
-        loadEntries();
+        if (!isChallengeUpcoming(challenge)) loadEntries();
       }
 
       function renderAdminChallenges(items) {
@@ -1192,6 +1243,10 @@
           toggle.type = 'button';
           toggle.className = 'secondary-button';
           toggle.textContent = challenge.active ? 'Archiver' : 'Réactiver';
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'secondary-button';
+          remove.textContent = 'Supprimer';
           const editForm = document.createElement('form');
           editForm.hidden = true;
           const label = document.createElement('label');
@@ -1265,6 +1320,13 @@
           endInput.type = 'datetime-local';
           endInput.value = toLocalDateTime(challenge.endsAt);
           endLabel.append(endInput);
+          const startLabel = document.createElement('label');
+          startLabel.textContent = 'Début du défi (facultatif)';
+          const startInput = document.createElement('input');
+          startInput.name = 'startsAt';
+          startInput.type = 'datetime-local';
+          startInput.value = toLocalDateTime(challenge.startsAt);
+          startLabel.append(startInput);
           const descriptionLabel = document.createElement('label');
           descriptionLabel.textContent = 'Description facultative';
           const descriptionInput = document.createElement('textarea');
@@ -1308,14 +1370,15 @@
             toggleAdminNotificationsForChallenge(challenge, adminNotification)
           );
           editForm.append(
-            label, unitLabel, modeLabel, goalLabel, targetLabel, operationLabel, operandLabel, endLabel,
+            label, unitLabel, modeLabel, goalLabel, targetLabel, operationLabel, operandLabel,
+            startLabel, endLabel,
             milestonesLabel, descriptionLabel,
             photoLabel, photoPreview, removePhotoLabel, adminNotification, save, cancel
           );
           configureTargetInput(
             goalInput, targetLabel, targetInput, operationLabel, operationInput, operandLabel, operandInput
           );
-          actions.append(edit, toggle);
+          actions.append(edit, toggle, remove);
           card.append(title, actions, editForm, peopleDetails);
           list.append(card);
 
@@ -1338,6 +1401,7 @@
               targetValue: goalInput.value === 'maximum' ? null : Number(targetInput.value),
               dailyOperation: goalInput.value === 'daily-rule' ? operationInput.value : null,
               dailyOperand: goalInput.value === 'daily-rule' ? Number(operandInput.value) : null,
+              startsAt: fromLocalDateTime(startInput.value),
               endsAt: fromLocalDateTime(endInput.value),
               description: descriptionInput.value.trim()
             };
@@ -1352,6 +1416,24 @@
           });
           toggle.addEventListener('click', async () => {
             await updateChallenge({ id: challenge.id, active: !challenge.active });
+          });
+          remove.addEventListener('click', async () => {
+            if (!window.confirm(`Supprimer définitivement le défi « ${challenge.name} » et ses inscriptions ?`)) return;
+            remove.disabled = true;
+            try {
+              const response = await fetch('/api/challenges', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: challenge.id })
+              });
+              const result = await response.json();
+              if (!response.ok) throw new Error(result.error || 'Impossible de supprimer ce défi.');
+              await Promise.all([loadAdminChallenges(), loadChallenges()]);
+              adminMessage.textContent = 'Le défi a été supprimé.';
+            } catch (error) {
+              adminMessage.textContent = error.message || 'Impossible de supprimer ce défi.';
+              remove.disabled = false;
+            }
           });
         });
       }
@@ -1739,6 +1821,10 @@
 
       function showView() {
         let current = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'accueil';
+        if (isChallengeUpcoming(selectedChallenge) && ['total', 'ajouter'].includes(current)) {
+          current = 'defi';
+          location.hash = 'defi';
+        }
         if (current === 'accueil' && challenges.length === 1 && selectedChallenge) {
           current = 'defi';
           location.hash = 'defi';
@@ -1754,7 +1840,9 @@
         sections.forEach(section => { section.hidden = section.id !== current; });
         links.forEach(link => {
           const needsChallenge = link.dataset.view === 'total' || link.dataset.view === 'ajouter';
-          link.hidden = needsChallenge && (!selectedChallenge || current === 'accueil');
+          link.hidden = needsChallenge && (
+            !selectedChallenge || current === 'accueil' || isChallengeUpcoming(selectedChallenge)
+          );
           if (link.dataset.view === current) link.setAttribute('aria-current', 'page');
           else link.removeAttribute('aria-current');
         });
@@ -1912,6 +2000,7 @@
               dailyOperand: form.elements.goalType.value === 'daily-rule'
                 ? Number(form.elements.dailyOperand.value)
                 : null,
+              startsAt: fromLocalDateTime(form.elements.startsAt.value),
               endsAt: fromLocalDateTime(form.elements.endsAt.value),
               milestones: parseMilestones(form.elements.milestones.value),
               description: form.elements.description.value.trim(),

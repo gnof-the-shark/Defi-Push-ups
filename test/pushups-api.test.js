@@ -56,6 +56,33 @@ test('expired challenges remain readable but reject new submissions', async () =
   }
 });
 
+test('challenges that have not started yet reject new submissions', async () => {
+  const originalFindChallenge = store.findChallenge;
+  const originalAddEntry = store.addEntry;
+  let additions = 0;
+  store.findChallenge = async () => ({
+    id: 'upcoming',
+    active: true,
+    startsAt: new Date(Date.now() + 60_000).toISOString(),
+    endsAt: null
+  });
+  store.addEntry = async () => { additions += 1; };
+
+  try {
+    const response = responseStub();
+    await handler({
+      method: 'POST',
+      body: { challengeId: 'upcoming', name: 'Sam', count: 1 },
+      headers: {}
+    }, response);
+    assert.equal(response.statusCode, 425);
+    assert.equal(additions, 0);
+  } finally {
+    store.findChallenge = originalFindChallenge;
+    store.addEntry = originalAddEntry;
+  }
+});
+
 test('ambiguous first names require a choice before adding push-ups', async () => {
   const originalFindChallenge = store.findChallenge;
   const originalGetPeople = store.getPeople;

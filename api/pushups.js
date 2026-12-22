@@ -78,6 +78,11 @@ module.exports = async function handler(request, response) {
       return;
     }
 
+    if (!rules.hasStarted(challenge.startsAt)) {
+      sendJson(response, 425, { error: 'Ce défi n’a pas encore commencé.' });
+      return;
+    }
+
     if (rules.isExpired(challenge.endsAt)) {
       sendJson(response, 410, { error: 'Ce défi est terminé : les inscriptions sont fermées.' });
       return;

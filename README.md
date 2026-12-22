@@ -12,6 +12,10 @@ npm start
 
 Ouvre ensuite <http://localhost:3000>. Les inscriptions sont enregistrées dans `data/pushups.json` sur le serveur et partagées par les visiteurs de cette instance.
 
+## Application Garmin
+
+Le projet inclut une application Connect IQ qui affiche les totaux et permet d'ajouter des push-ups depuis les boutons de la montre. Elle utilise Garmin Connect Mobile comme relais Bluetooth; le Wi-Fi de la montre n'est pas nécessaire. Voir le [guide d'installation et de configuration](garmin-connect-iq/README.md).
+
 ## Déploiement sur Vercel
 
 La page utilise les fonctions dans `api/`, Upstash Redis pour conserver les défis et leurs inscriptions, et Vercel Blob pour les photos publiques. Dans Vercel, crée un Blob Store puis connecte-le au projet et aux environnements concernés. Le SDK Blob utilise l’authentification Vercel du projet; il n’est pas nécessaire d’ajouter manuellement `BLOB_READ_WRITE_TOKEN` pour ce déploiement. Si l’application tourne hors Vercel, configure un token Blob en lecture-écriture. Connecte aussi l’intégration Redis; l’application lit `KV_REST_API_URL` et `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_URL` et `UPSTASH_REDIS_REST_TOKEN`). Configure `ADMIN_PASSWORD` et, de préférence, un secret aléatoire `ADMIN_SESSION_SECRET` dans les variables d’environnement Vercel, puis redéploie après avoir connecté les intégrations.
